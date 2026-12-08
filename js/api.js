@@ -25,8 +25,9 @@ const wb = {
     return data;
   },
 
-  get(path) {
-    return this._run(path, { headers: { 'Accept': 'application/json' } });
+  /* opts.signal (AbortController) cancels a stale request, e.g. while typing a search */
+  get(path, opts = {}) {
+    return this._run(path, { headers: { 'Accept': 'application/json' }, signal: opts.signal });
   },
   post(path, json) {
     return this._run(path, this._json(json, 'POST'));

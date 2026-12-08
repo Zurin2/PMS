@@ -48,40 +48,109 @@ const UI = (() => {
       type === 'err' ? 5200 : 3200);
   }
 
-  function confirm(msg, { danger = false } = {}) {
+  /* Resolves true only on the confirm button; Cancel, ✕, backdrop and Escape all resolve false. */
+  function confirm(msg, { danger = false, okLabel = '' } = {}) {
     return new Promise((resolve) => {
+      let answer = false;
       const m = modal({
         title: 'Please confirm',
         width: 'narrow',
         bodyHTML: `<p style="margin:0;color:var(--ink-2)">${esc(msg)}</p>`,
-        footerHTML: `<button class="btn" data-act="no">Cancel</button>
-                     <button class="btn ${danger ? 'danger' : 'primary'}" data-act="yes">${danger ? 'Delete' : 'Confirm'}</button>`
+        footerHTML: `<button class="btn" type="button" data-act="no">Cancel</button>
+                     <button class="btn ${danger ? 'danger' : 'primary'}" type="button" data-act="yes">${esc(okLabel || (danger ? 'Delete' : 'Confirm'))}</button>`,
+        onClose: () => resolve(answer)
       });
-      m.el.querySelector('[data-act="no"]').onclick = () => { m.close(); resolve(false); };
-      m.el.querySelector('[data-act="yes"]').onclick = () => { m.close(); resolve(true); };
-      m.el.querySelector('.modal-head .x').addEventListener('click', () => resolve(false));
+      m.el.querySelector('[data-act="no"]').onclick = () => m.close();
+      m.el.querySelector('[data-act="yes"]').onclick = () => { answer = true; m.close(); };
+      m.el.querySelector('[data-act="yes"]').focus();
     });
   }
 
-  /* modal({title, bodyHTML, footerHTML, width}) -> {el, close} */
-  function modal({ title, bodyHTML = '', footerHTML = '', width = '' }) {
+  /* modal({title, bodyHTML, footerHTML, width, onClose}) -> {el, close}
+     Every way of closing (button, ✕, backdrop, Escape) runs the same close():
+     it removes the Escape listener and calls onClose exactly once. */
+  const MODALS = [];
+  function modal({ title, bodyHTML = '', footerHTML = '', width = '', onClose = null }) {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
     backdrop.innerHTML = `
-      <div class="modal ${width === 'narrow' ? '' : width}">
+      <div class="modal ${width === 'narrow' ? '' : width}" role="dialog" aria-modal="true">
         <div class="modal-head"><h3>${esc(title)}</h3><button class="x" type="button" aria-label="Close">✕</button></div>
         <div class="modal-body">${bodyHTML}</div>
         <div class="modal-foot">${footerHTML}</div>
       </div>`;
     document.body.appendChild(backdrop);
-    const close = () => backdrop.remove();
+    let closed = false;
+    MODALS.push(backdrop);
+    // Only the top-most modal reacts to Escape (a confirm over a form closes alone)
+    const onkey = (e) => { if (e.key === 'Escape' && MODALS[MODALS.length - 1] === backdrop) close(); };
+    function close() {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onkey);
+      MODALS.splice(MODALS.indexOf(backdrop), 1);
+      backdrop.remove();
+      if (typeof onClose === 'function') onClose();
+    }
     backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
     backdrop.querySelector('.modal-head .x').addEventListener('click', close);
-    document.addEventListener('keydown', function onkey(e) {
-      if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onkey); }
-    });
+    document.addEventListener('keydown', onkey);
+    // Focus the first editable field so typing can start right away
+    const first = backdrop.querySelector(
+      '.modal-body input:not([type=hidden]):not([disabled]):not([readonly]), .modal-body select:not([disabled]), .modal-body textarea:not([disabled])'
+    );
+    if (first) setTimeout(() => first.focus(), 0);
     return { el: backdrop, close };
   }
+
+  /* debounce(fn, ms): run fn only after ms of quiet (search boxes) */
+  function debounce(fn, ms = 250) {
+    let t;
+    return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+  }
+
+  /* pagination(el, pagination, onChange(page, limit)) — "Showing X–Y of Z", Prev/Next, page size */
+  function pagination(el, p, onChange) {
+    const box = typeof el === 'string' ? document.getElementById(el) : el;
+    if (!box) return;
+    if (!p) { box.innerHTML = ''; return; }
+    const total = Number(p.total) || 0;
+    const page = Number(p.page) || 1;
+    const limit = Number(p.limit) || 20;
+    const pages = Number(p.total_pages) || 1;
+    const start = total ? (page - 1) * limit + 1 : 0;
+    const end = Math.min(total, page * limit);
+    const sizes = [10, 20, 50];
+    if (!sizes.includes(limit)) sizes.push(limit);
+    box.className = 'pagination';
+    box.innerHTML = `
+      <span class="pg-info">Showing ${qty(start)}–${qty(end)} of ${qty(total)}</span>
+      <label style="display:inline-flex;align-items:center;gap:6px">Rows
+        <select data-pg="size" aria-label="Rows per page">${sizes.sort((a, b) => a - b)
+          .map(s => `<option value="${s}"${s === limit ? ' selected' : ''}>${s}</option>`).join('')}</select></label>
+      <button class="btn sm" type="button" data-pg="prev" ${p.has_prev ? '' : 'disabled'}>‹ Prev</button>
+      <span class="pg-page">Page ${qty(page)} of ${qty(pages)}</span>
+      <button class="btn sm" type="button" data-pg="next" ${p.has_next ? '' : 'disabled'}>Next ›</button>`;
+    box.querySelector('[data-pg="prev"]').onclick = () => onChange(page - 1, limit);
+    box.querySelector('[data-pg="next"]').onclick = () => onChange(page + 1, limit);
+    box.querySelector('[data-pg="size"]').onchange = (e) => onChange(1, Number(e.target.value));
+  }
+
+  /* Rows from either a paginated envelope {data: [...]} or a plain array */
+  const rows = (r) => Array.isArray(r) ? r : (r && Array.isArray(r.data) ? r.data : []);
+
+  /* Today's local date as YYYY-MM-DD */
+  const today = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  /* Label markers: required star and "(Optional)" tag */
+  const REQ = '<span class="req">*</span>';
+  const OPT = '<span class="opt-tag">(Optional)</span>';
+
+  /* True for a fetch that was cancelled on purpose (newer search replaced it) */
+  const isAbort = (ex) => ex && (ex.name === 'AbortError');
 
   /* Render the consistent sidebar + topbar into #shell[data-page] */
   function shell(activeKey, title, hint = '') {
@@ -205,6 +274,7 @@ const UI = (() => {
 
   return {
     esc, money, qty, date, badge, statusTone, typeTone,
-    toast, confirm, modal, shell, guard, emptyRow, setSelectValue, addSearch
+    toast, confirm, modal, shell, guard, emptyRow, setSelectValue, addSearch,
+    debounce, pagination, rows, today, REQ, OPT, isAbort
   };
 })();

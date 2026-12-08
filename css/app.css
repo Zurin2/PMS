@@ -450,3 +450,33 @@ input:focus, select:focus, textarea:focus {
   .modal-head, .modal-body, .modal-foot { padding-left: 13px; padding-right: 13px; }
   .modal-foot { flex-direction: column-reverse; }
 }
+
+/* ==============================================================
+   Additive utilities (built only from the :root tokens above)
+   ============================================================== */
+
+/* Pagination bar under paginated tables */
+.pagination {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 10px 14px; border-top: 1px solid var(--line);
+  font-size: 12.5px; color: var(--muted);
+}
+.pagination .pg-info { margin-right: auto; font-variant-numeric: tabular-nums; }
+.pagination .pg-page { color: var(--ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pagination select { width: auto; padding: 4px 8px; font-size: 12.5px; }
+
+/* "(Optional)" marker beside a field label */
+.opt-tag { font-weight: 400; color: var(--faint); font-size: 11.5px; margin-left: 2px; }
+
+/* Inline validation message under a field */
+.field-err { font-size: 11.5px; color: var(--danger); margin-top: 3px; }
+.field-err:empty { display: none; }
+
+/* Cart summary strip (Stock In cart, delivery stock breakdown) */
+.cart-summary {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+  padding: 12px 18px; border-top: 1px solid var(--line);
+  background: var(--accent-soft); color: var(--accent-ink);
+  font-size: 13px; font-weight: 600;
+}
+.cart-summary .grow { flex: 1; }
