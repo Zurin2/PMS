@@ -5,6 +5,7 @@
 -- =============================================================
 
 USE pms_inventory;
+SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- Unified stock movement ledger (IN, OUT, ADJ)
 CREATE OR REPLACE VIEW v_stock_movement AS
