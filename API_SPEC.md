@@ -60,7 +60,6 @@ flowchart LR
 
 ## 2. Ground rules every page and endpoint follow
 
-<<<<<<< Updated upstream
 | Rule | Plain meaning |
 | :--- | :--- |
 | Every `api/*.php` starts with `require_once __DIR__ . '/_bootstrap.php';` | Load the shared toolkit first (session check, JSON sender, error translator). |
@@ -68,20 +67,10 @@ flowchart LR
 | Everything entered/returned is JSON | The page posts a JSON "form"; the server answers a JSON "receipt". |
 | Dates look like `YYYY-MM-DD` | e.g. `2026-11-10`. |
 | Choices are stored UPPERCASE in the database | `ACTIVE`, `SCHOOL`, `OFFICE`, `DIRECT`, `BIDDING`, `DELIVERED`, `CANCELLED`, `CASH`… |
+| Lists come in pages | `{data, pagination}` with `?page=` and `?limit=`; see §5. |
+| POST and PUT must send JSON | Anything else gets `415`; broken JSON gets `400 "Invalid JSON payload"`; `OPTIONS` gets `204`. |
 | Money answers as plain numbers | e.g. `10460` or `1499.5` — the page adds the ₱ sign and commas. |
 | Invalid input never leaks database complaints | Pages check the form first (→ `400`); database rejections come back as clear `409` messages. |
-=======
-### api/deliveries.php
-- `GET` -> list from `v_delivery_balance` joined `customer` (name, customer_type) and subtype fields (po_number/po_date or bid_ref_no/delivery_deadline). Filters: `?status=`, `?order_type=`, `?customer_id=`, `?from=`, `?to=`, `?unpaid=1` (balance > 0 and status='DELIVERED'). Order delivery_date DESC, delivery_id DESC.
-- `GET ?id=N` -> header + `items` array `{item_id, item_code, name, unit, quantity, unit_price, line_total}` + `payments` array of all payment rows + computed total/paid/balance.
-- `POST` body `{customer_id, delivery_date, order_type: DIRECT|BIDDING, po_number?, po_date?, bid_ref_no?, delivery_deadline?, items: [{item_id, quantity, unit_price}] (>=1)}` -> transaction:
-  1. validate: customer exists, order_type matches subtype fields (DIRECT needs po_number+po_date; BIDDING needs bid_ref_no+delivery_deadline), items non-empty.
-  2. `receipt_no`: optional in body; if empty generate `DR-{Y}-{seq:4}` where seq = highest existing sequence this year + 1 (check uniqueness, increment seq on collision).
-  3. insert `delivery` (status 'DELIVERED'), insert subtype row, insert `delivery_item` rows (trigger `trg_di_stock_check` SIGNAL 45000 if stock insufficient -> causes rollback -> 409).
-  4. 201 `{delivery_id, receipt_no}`.
-- `PUT ?id=N` body `{status: 'CANCELLED'}` only allowed while no payments exist. A CANCELLED delivery is excluded from stock movement by the view already.
-- `DELETE ?id=N` -> only when no payments -> delete (cascade removes items/subtype). Else 409.
->>>>>>> Stashed changes
 
 ### What the status codes mean in human words
 
@@ -89,15 +78,21 @@ flowchart LR
 | :--- | :--- | :--- |
 | 200 | OK | "Here's what you asked for." |
 | 201 | Created | "Saved it — here's the new record number." |
+| 204 | No content | Answer to an `OPTIONS` check: nothing to send. |
 | 400 | Bad request | "The form wasn't filled in right — fix these." |
 | 401 | Unauthenticated | "You aren't logged in." |
 | 404 | Not found | "That record doesn't exist (or was already deleted/archived)." |
+| 405 | Wrong method | "This file does not do that (e.g. PUT on payments)." |
 | 409 | Conflict | "Legally can't do that — e.g. delivery would oversell, payment too big, name-already-used." (Also maps database rule rejections here.) |
+| 415 | Wrong format | "Send the data as JSON." |
+| 429 | Too many tries | "Five wrong passwords — wait five minutes." |
 | 500 | Server error | Escapes only for genuinely unexpected problems. |
 
 Shared toolkit in `config/db.php` (single reusable database connection) and
 `api/_bootstrap.php` (`json_ok()`, `json_err()`, `require_login()`, `body()`,
-`int_param()`, `str_param()`, plus the error translator: database rule
+`int_param()`, `str_param()`, `pagination_params()`, `json_paginated()`,
+`valid_money()` (number ≥ 0 with at most 2 decimals), `like_pattern()`, `cast_row()`,
+plus the error translator: database rule
 rejections "45000/23000" → clean `409`).
 
 > 🎤 **Script — the ground rules:** "All our files share one toolkit, so
@@ -270,240 +265,219 @@ negative by disappearing is refused outright.
 Each block: what it's for → the requests → exact response fields → 🎤 script.
 All except `auth.php` require the login session.
 
+**Lists come in pages.** Every list request accepts `?page=` (from 1) and
+`?limit=` (default 20, max 100; the matrix report allows 200 or `all`) and
+answers with the same envelope:
+
+```json
+{
+  "data": [ ... rows ... ],
+  "pagination": { "page": 1, "limit": 20, "total": 57, "total_pages": 3, "has_prev": false, "has_next": true }
+}
+```
+
+`?search=` is matched with "contains" on the columns listed per endpoint
+(`%` and `_` typed by the user are treated as plain characters). Dropdowns
+use `?mode=options`, which answers a plain array (no envelope). Whole
+numbers answer as integers and money as numbers (never strings).
+
 ### 5.1 `api/auth.php` — the door
 | Ask | Body / Query | Get back |
 | :--- | :--- | :--- |
-| `POST` | `{username, password}` | `{user_id, username, full_name}` — session starts |
+| `POST` | `{username, password}` | `200 {user_id, username, full_name}` — session starts. Wrong password `401`; 5 failures in 5 minutes `429` |
 | `GET ?action=me` | — | same fields; `401` when not logged in |
-| `GET ?action=logout` | — | `{ok: true}` — session destroyed |
+| `POST ?action=logout` | `{}` | `{ok: true}` — session destroyed |
 
 > 🎤 **Script:** "This is the door. The login page sends the username and
 > password here; `auth.php` checks the password safely against the saved
-> one-way hash in our single `user_account` row, and on success the browser
-> receives the wristband session. The `me` action is how every page
-> double-checks 'am I still logged in?' the moment you open it, and logout
-> is literally the server shredding the wristband. After login, the browser
-> proceeds to the dashboard."
+> one-way hash, and on success the browser receives the wristband session.
+> Five wrong tries lock the door for five minutes. The `me` action is how
+> every page double-checks 'am I still logged in?', and logout is the server
+> shredding the wristband."
 
-### 5.2 `api/items.php` — the product catalog
+### 5.2 `api/categories.php` — product groupings and their code prefix
 | Ask | Body / Query | Get back |
 | :--- | :--- | :--- |
-| `GET` | optional `?search=` (code or name), `?category=`, `?status=`, `?low_stock=1` | list from the live stock view: `{item_id, item_code, name, category, unit, unit_price, low_stock_level, status, stock_on_hand}` — note the list view carries the category **name**, not its id; sorted by name |
-| `GET ?id=N` | — | single item + `price_history: [{effective_at, price}]` |
-| `POST` | `{category_id, item_code, name, unit, unit_price, low_stock_level}` | `{item_id}` — starting price auto-enrolls in the price history |
-| `PUT ?id=N` | any of `{category_id, name, unit, unit_price, low_stock_level, status}` | updated item; a price change auto-writes a history row |
-| `DELETE ?id=N` | — | archived (→ `{archived: true}`) when it has movement history, else hard-deleted |
+| `GET ?mode=options` | — | `[{category_id, name, code_prefix, description, item_count}]` |
+| `GET` | `?search=` (name, prefix, description), `?page=`, `?limit=` | paged list of the same fields |
+| `GET ?id=N` | — | one category |
+| `POST` | `{name (1-50), code_prefix?, description? (≤255)}` | `201 {category_id, name, code_prefix, description}`. A blank prefix is made from the name's initials (`School Supplies` → `SS`, `Electronics` → `EL`, a digit is added if taken); a typed prefix is upper-cased and must be 2–10 letters/digits (`400`). Same name or prefix → `409` |
+| `PUT ?id=N` | `{name, code_prefix?, description?}` | `200 {ok, category_id, name, code_prefix, description}` — prefix kept when not sent |
+| `DELETE ?id=N` | — | `{ok: true}`, or `409 "Category has items"` |
 
-> 🎤 **Script:** "The Items page asks `items.php` for the catalog, and it
-> reads from a view that already joins the catalog with live warehouse
-> quantities — that is why the list can color-code low stock instantly, and
-> you can also search or filter by category or only show low stock. When
-> the owner adds a product, the data goes to `items.php`'s save branch: it
-> checks the form — code, name, unit, price — saves the product, and the
-> database *automatically* records that starting price into the price
-> history. When someone edits and changes the price, again automatically a
-> history row is written. And deleting is smart: an item with no history is
-> erased, an item that ever moved stock is just flagged archived."
+> 🎤 **Script:** "Categories are the shelves of our warehouse, and each
+> shelf now has a short code — SS for School Supplies, OS for Office. That
+> code is the first half of every item code on that shelf. If you don't type
+> one, the system makes it from the name. A shelf with products on it cannot
+> be deleted."
 
-### 5.3 `api/categories.php` — product groupings
-`GET` (list with item counts) · `POST {name}` → `{category_id}` · `PUT ?id=N {name}` ·
-`DELETE ?id=N` → `409 "Category has items"` when still used by products.
-
-> 🎤 **Script:** "Categories — School, Office, Janitorial — are the shelves
-> of our warehouse. The page asks `categories.php` for the list with a count
-> of how many products live on each shelf. Adding or renaming a shelf is a
-> simple save; deleting one only works while it is empty — if products are
-> still assigned to it, the database refuses with 'Category has items',
-> because moving a shelf would orphan its products."
-
-### 5.4 `api/customers.php` — schools & offices
+### 5.3 `api/items.php` — the product catalog with automatic codes
 | Ask | Body / Query | Get back |
 | :--- | :--- | :--- |
-| `GET` | optional `?type=SCHOOL\|OFFICE`, `?search=` | merged list: `{customer_id, name, address, customer_type, school_level?/head_name?, office_type?/contact_person?, contacts: [{contact_type, contact_value}]}` |
-| `GET ?id=N` | — | same shape + `outstanding` (unpaid balance across that customer's deliveries) |
-| `POST` | `{name, address, customer_type, + subtype fields, + contacts}` | `{customer_id}` — saved all-or-nothing |
-| `PUT ?id=N` | same fields | updated (subtype details and contacts replaced atomically) |
-| `DELETE ?id=N` | — | `409 "Customer has deliveries"` if delivery history exists |
+| `GET ?action=next_code&category_id=N` | — | `{category_id, next_code}` e.g. `SS-1061` (`404` unknown category) |
+| `GET ?mode=options` | optional `&status=ACTIVE` | `[{item_id, category_id, item_code, name, category, unit, unit_price, stock_on_hand, low_stock_level, status}]` |
+| `GET ?id=N` | — | one item + `price_history[{price, effective_at}]` + `status_history[{old_status, new_status, changed_at}]` |
+| `GET` | `?search=` (code, name, category, unit), `?category=` (id or name), `?status=`, `?low_stock=1`, `?page=`, `?limit=` | paged list from the live stock view |
+| `POST` | `{category_id, item_code?, name, unit, unit_price, low_stock_level?}` | `201 {item_id, item_code}`. Leave `item_code` out (or blank) and the database fills the next `PREFIX-NNNN`; a typed code is upper-cased. Duplicate → `409` |
+| `PUT ?id=N` | any of `{category_id, name, unit, unit_price, low_stock_level, status: ACTIVE\|ARCHIVED}` | `{ok: true}`; a price change writes price history, a status change writes status history. `item_code` cannot change (`400`) |
+| `DELETE ?id=N` | — | `{archived: true}` when it has history, else `{ok: true}` |
 
-> 🎤 **Script:** "Our customers come in two kinds, and the system mirrors
-> that: one shared customer record, plus a detail card — a school brings its
-> level and principal, an office brings its type and contact person — and
-> any number of phone numbers or emails. The directory page asks
-> `customers.php` for the merged list, already joined with the details and
-> contacts. When you save a customer, the data goes to `customers.php`,
-> which does a small all-or-nothing routine: save the shared record, save
-> the matching detail card, then wipe and re-enter the contact list exactly
-> as typed. And it will not delete a customer that already has deliveries —
-> their buying history must survive."
+How the automatic code is made: `sql/09_item_code_automation.sql` adds
+`fn_next_item_code(category)` (highest `PREFIX-number` + 1) and the
+`trg_item_auto_code` trigger that uses it when the code is blank. The API
+locks the category row first, so two people adding items to the same
+category at the same moment never get the same code.
 
-### 5.5 `api/stock_in.php` — the "arrival log"
+> 🎤 **Script:** "When the owner adds a product, they no longer invent a
+> code. They pick the category and the next code appears — SS-1061, then
+> SS-1062. The database writes it, so it can never repeat. Archived products
+> can be restored, and every price and status change is kept as history."
+
+### 5.4 `api/stock_in.php` — the arrival log (single or cart)
 | Ask | Body / Query | Get back |
 | :--- | :--- | :--- |
-| `GET` | optional `?item_id=`, `?from=`/`?to=` | receipts joined with item name/code, newest first |
-| `POST` | `{item_id, quantity, date_received, remarks?}` | `{stock_in_id}` — quantity must be > 0, stock goes up |
-| `DELETE ?id=N` | — | removed **only if** the stock wouldn't dip negative — otherwise `409` |
+| `GET` | `?item_id=`, `?from=`/`?to=`, `?search=` (code, name, remarks), `?page=`, `?limit=` | paged `{stock_in_id, item_id, item_code, name, unit, category, quantity, date_received, remarks}`, newest first |
+| `POST` (cart) | `{date_received, remarks?, items: [{item_id, quantity, remarks?}, ...]}` | `201 {count, stock_in_ids[], items[{stock_in_id, item_id, quantity, stock_on_hand}]}` — all lines saved together or none. Same item twice → `400`; unknown item `404`; archived item `409` |
+| `POST` (single) | `{item_id, quantity, date_received, remarks?}` | `201 {stock_in_id, stock_on_hand}` |
+| `PUT ?id=N` | any of `{quantity, date_received, remarks}` | `{ok: true, stock_on_hand}`; `409` if the change would make a later balance negative |
+| `DELETE ?id=N` | — | `{ok: true}`, or `409` if removing it would make stock negative |
 
-> 🎤 **Script:** "When supplies arrive, the owner logs them here. The data
-> goes to `stock_in.php`, which checks the item really exists and the
-> quantity is a positive number, then writes a permanent arrival receipt —
-> and because stock is computed live from these receipts, the product's
-> stock-on-hand simply goes up, no buttons to press. The log lists arrivals
-> newest-first and can be filtered by product or date. Removing a wrongly
-> typed receipt is possible, but only if erasing it would not make that
-> product's stock on hand go negative — the database guards the math."
+> 🎤 **Script:** "When a supplier truck arrives, the owner fills a cart —
+> one line per product — and presses Record Receive once. Everything is saved
+> together, and the answer shows each product's new stock. Fixing a typed
+> receipt is allowed only if it does not break the stock math later on."
 
-### 5.6 `api/stock_card.php` — the old paper stock card, digital
+### 5.5 `api/stock_card.php` — the digital stock card (newest first)
 | Ask | Body / Query | Get back |
 | :--- | :--- | :--- |
-| `GET` (no item chosen) | — | `{items: [{item_id, item_code, name, unit, stock_on_hand}]}` for the picker |
-| `GET ?item_id=N` | optional `&from=&to=` | `{item: {...}, entries: [{move_date, move_type (IN\|OUT\|ADJ), qty (signed), balance}]}` — chronological running balance, oldest first (same-day: IN before OUT before ADJ) |
+| `GET` (no item) | — | `{items: [{item_id, item_code, name, category, unit, stock_on_hand}]}` for the picker |
+| `GET ?item_id=N` | optional `from`, `to` (`YYYY-MM-DD`, `from ≤ to`, else `400`), `move_type` (`IN\|OUT\|ADJ`), `search`, `page`, `limit` (default 25) | `{item: {item_id, item_code, name, category, unit, stock_on_hand}, opening_balance, closing_balance, entries: [{move_date, move_type, qty, qty_in, qty_out, balance}], pagination}` |
 
-> 🎤 **Script:** "This replaces the physical stock card the owner used to
-> update by hand. First ask `stock_card.php` for the list of items to pick
-> from; once you pick one and a date range, it reads every arrival, every
-> sale out, and every adjustment for that product from the stock movement
-> view, sorts them oldest-first — and within a single day, arrivals come
-> before outgoing before adjustments — then walks the list adding and
-> subtracting to write a running balance on each line. So the page can show:
-> here is what happened to this ballpen, in order, and here is the balance
-> after each event, ending exactly at today's on-hand."
+The running balance is worked out oldest-first (same day: IN, then OUT, then
+ADJ, starting from the balance before `from`), then the list is turned around
+so the **newest date is on top**. Filters only hide rows; balances stay true.
+
+> 🎤 **Script:** "Pick a product and you see its whole life, latest first:
+> every arrival, every delivery, every count, with the balance after each.
+> The top line always matches today's stock."
+
+### 5.6 `api/customers.php` — schools & offices
+| Ask | Body / Query | Get back |
+| :--- | :--- | :--- |
+| `GET ?mode=options` | — | `[{customer_id, name, customer_type}]` |
+| `GET ?id=N` | — | one customer from `v_customer_account`: subtype fields + `delivery_count, total_billed, total_paid, outstanding` + `contacts[]` |
+| `GET` | `?type=SCHOOL\|OFFICE`, `?search=` (name, address, head, contact person, any phone/email), `?page=`, `?limit=` | paged list, same fields; contacts loaded only for that page |
+| `POST` | `{name, address, customer_type, school_level\|office_type, head_name?\|contact_person?, contacts?: [{contact_type: MOBILE\|LANDLINE\|EMAIL, contact_value}]}` | `201 {customer_id, contacts_saved}` — repeated contacts are saved once |
+| `PUT ?id=N` | same fields | `{ok: true}`; an office that has bidding orders cannot become a school (`409`) |
+| `DELETE ?id=N` | — | `{ok: true}`, or `409 "Customer has deliveries"` |
+
+> 🎤 **Script:** "One customer record, plus a school card or an office card,
+> plus any phones and emails. Search finds a customer even by phone number.
+> The view screen shows how much they were billed, paid, and still owe."
 
 ### 5.7 `api/deliveries.php` — the sales book (see §4.1)
 | Ask | Body / Query | Get back |
 | :--- | :--- | :--- |
-| `GET` | `?status=`, `?order_type=`, `?customer_id=`, `?from=`/`?to=`, `?unpaid=1` | list joined with customer names + PO/bid details + computed `total` / `paid` / `balance` |
-| `GET ?id=N` | — | full record: header + `items[]` (each with `line_total`) + `payments[]` + totals |
-| `POST` | `{customer_id, delivery_date, order_type: DIRECT\|BIDDING, po_number?+po_date? / bid_ref_no?+delivery_deadline?, items[{item_id, quantity, unit_price}] (≥1)}` | `{delivery_id, receipt_no}` — receipt auto-generated `DR-{Y-m}-{seq}` when not supplied |
-| `PUT ?id=N` | `{status: 'CANCELLED'}` (only while unpaid) | cancelled — stock restored by the views |
-| `DELETE ?id=N` | — | only when no payments; items/subtype detail cascade |
+| `GET ?mode=options` | usually `&unpaid=1` | `[{delivery_id, receipt_no, customer_id, customer_name, delivery_date, order_type, status, total_amount, total_paid, balance, payment_status}]` |
+| `GET` | `?status=`, `?order_type=`, `?customer_id=`, `?from=`/`?to=`, `?unpaid=1`, `?search=` (receipt no, customer, PO no, bid ref), `?page=`, `?limit=` | paged list with PO/bid fields, money totals and `payment_status` (`PAID\|PARTIAL\|UNPAID`) |
+| `GET ?id=N` | — | full record: header + `items[]` (with `line_total`) + `payments[]` + totals |
+| `POST` | `{customer_id, delivery_date, order_type: DIRECT\|BIDDING, po_number+po_date \| bid_ref_no+delivery_deadline, receipt_no?, items[{item_id, quantity, unit_price}]}` | `201 {delivery_id, receipt_no, stock_updates[{item_id, item_code, name, delivered_qty, remaining_stock}]}` — the fresh stock proves the reduction. Not enough stock / bidding for a school / archived item → `409` |
+| `PUT ?id=N` | `{status: "CANCELLED"}` | `{delivery_id, status}`; paid or already cancelled → `409`. Stock comes back automatically |
+| `DELETE ?id=N` | — | only a cancelled, unpaid delivery (`409` otherwise) |
 
-> 🎤 **Script:** "The Deliveries page is our sales book. Every open of it
-> asks `deliveries.php` for the list, and the numbers you see — total,
-> amount paid, remaining balance — are computed live by the balance view
-> joining the order lines with the payments. You can filter to unpaid ones
-> to see exactly who owes us. Creating is the §4.1 all-or-nothing routine
-> ending in the receipt number; a full record fetch shows everything on
-> one delivery — its items, its payments, its balance. Cancelling flips the
-> status but only while nothing was paid, and the stock views stop counting
-> cancelled orders, so the quantities quietly return to available stock.
-> And deletion is only allowed before money moved — after that, corrections
-> happen forward, not by erasing the past."
+> 🎤 **Script:** "Saving a delivery is all-or-nothing, and the answer now
+> shows, item by item, how much went out and how much is left — proof the
+> warehouse was reduced by exactly the delivered amount."
 
 ### 5.8 `api/payments.php` — the collections book (see §4.2)
 | Ask | Body / Query | Get back |
 | :--- | :--- | :--- |
-| `GET` | `?delivery_id=`, `?customer_id=`, `?from=`/`?to=` | payments joined with receipt no. + customer name |
-| `POST` | `{delivery_id, amount, payment_date, method: CASH\|CHECK\|BANK TRANSFER\|OTHER, reference_no?, remarks?}` | `{payment_id, remaining_balance}` — overpayment → `409` with the exact reason |
+| `GET` | `?delivery_id=`, `?customer_id=`, `?method=`, `?from=`/`?to=`, `?search=` (receipt no, customer, reference, remarks), `?page=`, `?limit=` | paged `{payment_id, delivery_id, receipt_no, customer_id, customer_name, payment_date, amount, method, reference_no, remarks}` |
+| `POST` | `{delivery_id, amount (> 0, max 2 decimals), payment_date, method: CASH\|CHECK\|BANK TRANSFER\|OTHER, reference_no?, remarks?}` | `201 {payment_id, remaining_balance}`; overpay / cancelled → `409`; unknown delivery `404` |
 
-> 🎤 **Script:** "Collections follow §4.2: the form sends the delivery, the
-> amount, the method, and the date to `payments.php`; the file validates
-> the shape, then the database procedure locks the balance, re-verifies the
-> delivery is really deliverable, checks the amount fits the remaining
-> balance, and only then saves — answering back with the payment number and
-> the new remaining balance. Fails give a named reason, never a mystery
-> error. The list view lets you pull all payments for one delivery or one
-> customer over a period — handy when a school asks 'did we receive your
-> check last month?'."
+Payments are never edited or deleted, so the money trail stays complete.
+
+> 🎤 **Script:** "A payment can never be more than what is still owed, and
+> never has more than two decimal places. History can be searched by
+> receipt, customer, or reference, and filtered by method and dates."
 
 ### 5.9 `api/adjustments.php` — the physical count notebook
 | Ask | Body / Query | Get back |
 | :--- | :--- | :--- |
-| `GET` | optional `?item_id=`, `?from=`/`?to=` | `{adjustment_id, item_id, item_code, name, adjust_date, system_qty, counted_qty, variance, reason}` — newest first; variance may be negative (shrinkage) |
-| `POST` | `{item_id, counted_quantity, adjust_date, reason?}` | saved with `system_qty` = current stock on hand; 201 |
+| `GET ?action=balance&item_id=N&date=YYYY-MM-DD` | — | `{item_id, adjust_date, system_qty}` — the stock as of that date |
+| `GET` | `?item_id=`, `?from=`/`?to=`, `?search=` (code, name, reason), `?page=`, `?limit=` | paged `{adjustment_id, item_id, item_code, name, adjust_date, system_qty, counted_qty, variance, reason}` |
+| `POST` | `{item_id, counted_quantity (≥ 0), adjust_date, reason?}` | `201 {adjustment_id, system_qty, counted_qty, variance}`. Archived item `409`; a backdated count that would make a later balance negative `409` |
 
-Every adjustment also auto-writes an untouchable audit-trail row
-(`item_stock_audit`): what changed, by how much, and the new balance — from
-*any* write path, including direct database edits.
+Counts are never edited or deleted; each one also writes an audit row.
 
-> 🎤 **Script:** "During a warehouse recount, the owner types what is
-> physically on the shelf. The data goes to `adjustments.php`, which
-> first looks up the system says we have — recording both numbers side by
-> side, system versus counted, and the difference between them. That
-> difference can be positive or negative — a shortage is honest data — and
-> the moment the row is saved, a database trigger snapshots it into our
-> audit trail with the new balance. That is why the stock afterwards always
-> equals what you actually counted, and the notebook shows the evidence:
-> when, which item, what the system thought, what you really saw, and why."
+> 🎤 **Script:** "Pick a product and a date, and the page shows what the
+> system had on that date, then the difference with what you counted —
+> before you save."
 
 ### 5.10 `api/dashboard.php` — the morning-glance panel
-One `GET` returns every counter the dashboard paints:
+One `GET` returns:
 
 | Group | Fields |
 | :--- | :--- |
-| Catalog | `active_items`, `item_count`, `low_stock_items` (+ `low_stock` array, worst-stock-first, max 50) |
-| Stock | `inventory_valuation` (Σ stock × price), `stock_on_hand_units` |
-| Revenue | `revenue_total_ytd`, `revenue_this_month`, `revenue_trend` (last 6 months `{ym, revenue, deliveries}`, months with zero sales filled in) |
-| Collection | `collected_ytd`, `outstanding` (Σ positive balances, DELIVERED only) |
-| Activity | `deliveries_this_year`, `top_items` (top 5 `{name, qty_out}`, last 90 days), `schools`, `offices` |
+| Catalog | `active_items`, `item_count`, `low_stock_items`, `low_stock[]` (at or below their low-stock level) |
+| Stock | `inventory_valuation`, `stock_on_hand_units` |
+| Revenue | `revenue_total_ytd`, `revenue_this_month`, `revenue_trend` (6 months, gaps filled) |
+| Collection | `collected_ytd`, `outstanding` |
+| Activity | `deliveries_this_year` (delivered only), `cancelled_this_year`, `top_items[]` (90 days), `schools`, `offices` |
 
-> 🎤 **Script:** "The moment you log in, the dashboard asks `dashboard.php`
-> for one bundle of numbers, and that file quietly collects them all: how
-> many products and how many are running low, what our warehouse is worth
-> in pesos and how many units we hold, how much revenue this year and this
-> month and where the trend is going over the last six months, how much
-> money came in, how much is still outstanding in receivables, and our top
-> sellers of the last 90 days. The page then paints those as cards, a small
-> trend chart, and a top-items table — a morning-glance panel of the whole
-> business without opening a single other page."
+> 🎤 **Script:** "One bundle of numbers for the whole business. Cancelled
+> orders are counted apart, so the delivery count always matches revenue."
 
 ### 5.11 `api/reports.php` — period accounting
 | Ask | Get back |
 | :--- | :--- |
-| `GET ?report=matrix&from=&to=` | one row per item: `{item_code, name, unit, category, beginning, in_qty, out_qty, adj, ending}` where **ending = beginning + in − out + adj**; only items touched in the period, grouped by category then name |
-| `GET ?report=summary&from=&to=` | `{revenue, collected, deliveries_count, outflow_value}` |
-| `GET ?report=revenue&from=&to=` | monthly `{ym, revenue, collected, deliveries_count}` rows |
+| `GET ?report=matrix&from=&to=` + optional `search`, `category` (id or name), `page`, `limit` (or `limit=all` to print) | paged rows `{item_id, item_code, name, category, unit, beginning, in_qty, out_qty, adj, ending}` + `totals {beginning, in_qty, out_qty, adj, ending}` over **all** matching rows; `ending = beginning + in − out + adj` |
+| `GET ?report=summary&from=&to=` | `{revenue, collected, deliveries_count (delivered), cancelled_count, outflow_value}` |
+| `GET ?report=revenue&from=&to=` | monthly `[{ym, revenue, collected, deliveries_count (delivered), total_deliveries (all)}]`, gaps filled |
 
-> 🎤 **Script:** "Reports answer one question: 'over this period, what
-> happened?' The movement matrix asks `reports.php` for a date range; the
-> file reads the stock movement ledger and, per item, reports what you
-> started with, what arrived, what went out, what adjustments changed, and
-> what you ended with — and the ending number has to add up, which is our
-> built-in accounting check. The summary gives the short version for a
-> period — revenue, collections, deliveries, value moved — and the revenue
-> report breaks it month by month, which is exactly what you hand over at
-> month-end or year-end."
+`from` and `to` are required and `from` must not be after `to` (`400`).
+
+> 🎤 **Script:** "Reports answer 'over this period, what happened?'. The
+> TOTAL line covers every matching item, even ones on other pages, and the
+> Print button loads every row so the paper copy is complete."
 
 ### 5.12 `api/receipt.php` — the printable delivery receipt (not JSON!)
-`GET ?id=N` in the browser (a normal page you navigate to, not a JSON call —
-`404` if the delivery doesn't exist, `401` without login). Renders a
-standalone printable A4 receipt: header "PMS TRADING", receipt no., customer
-block, the item table (qty, unit, price, line total), totals, payments
-applied, remaining balance, and auto-opens the browser print dialog on load.
-A "Back" link is provided but hidden when printing.
+`GET ?id=N` in the browser (`404` unknown delivery, `401` without login).
+Reads `v_delivery_detail` joined with `v_customer_account`, so the PO number
+and date (direct orders) or bid reference and deadline (bidding orders),
+the customer card, item table, totals, payments and balance all show — with
+no PHP warnings. Opens the print dialog on load.
 
-> 🎤 **Script:** "After saving a delivery, 'Print Receipt' simply navigates
-> the browser to `receipt.php?id=N`. Note this file answers with a real
-> web page, not JSON — it is the finished paper form. It pulls that
-> delivery's data, lays it out on an exact A4 layout with our PMS Trading
-> header, the customer block, the item table, totals, the payments applied
-> so far, and the remaining balance — then the moment it finishes loading,
-> it opens the Windows print dialog on its own. Sign it, give a copy to the
-> customer, keep one."
+> 🎤 **Script:** "Print Receipt opens a finished A4 page — header, customer,
+> PO or bid details, items, payments, balance — and the print dialog."
 
 ---
 
 ## 6. Front-end contract — building blocks pages must reuse
 
 - **`js/api.js` → global `wb`** — the only way pages call the API:
-  `wb.get('items.php')` / `wb.post(...)` / `wb.put(...)` / `wb.del(...)`.
-  Paths omit `api/` (prepended automatically). Any `401` answer bounces the
-  user to `login.html` automatically.
+  `wb.get(path, {signal})` / `wb.post(...)` / `wb.put(...)` / `wb.del(...)`.
+  Paths omit `api/`. Any `401` sends the user to `login.html`. Pass an
+  `AbortController` signal so a new search cancels the older one.
 - **`js/ui.js` → global `UI`** —
-  `shell(activePage)` (sidebar + topbar; call first on every page),
-  `guard()` (redirect to login when needed; await it first),
-  `esc`, `money` (₱), `date`, `toast`, `confirm` (promise),
-  `modal({title, bodyHTML, footerHTML})`, `badge`,
-  `setSelectValue(el, value, fallbackText)` (type-safe preselect for edit forms),
-  `addSearch(input, tbody)` (search box that survives table re-renders).
-- **`css/app.css`** — the whole design system (layout, cards/KPIs, tables,
-  buttons, forms, badges, toasts, modals, search field, print). Pages use
-  these classes only; nothing else ships styling.
+  `shell(activePage)`, `guard()`, `esc`, `money`, `qty`, `date`, `today()`,
+  `toast`, `confirm(msg, {danger, okLabel})` (always resolves — `false` on
+  Escape, backdrop or ✕), `modal({title, bodyHTML, footerHTML, onClose})`
+  (stacked; Escape closes only the top one; focuses the first field),
+  `badge`, `debounce(fn, ms)`, `pagination(el, pagination, onChange)`
+  ("Showing X–Y of Z", Prev/Next, 10/20/50 rows), `rows(r)` (reads `data`
+  from a paged answer), `isAbort(err)`, `REQ` (`*`) and `OPT` ("(Optional)").
+- **`css/app.css`** — the whole design system. Only four helper classes were
+  added at the end: `.pagination`, `.opt-tag`, `.field-err`, `.cart-summary`.
 
-> 🎤 **Script — the plumbing:** "You may have noticed every page looks
-> consistent and handles login timeouts the same way — that is because
-> pages don't each build their own. One shared JavaScript library draws the
-> sidebar and topbar, formats the peso amounts and dates, sends confirm
-> popups and toasts, and provides one single send-request function that
-> automatically bounces you to the login page if the session ever expires.
-> One shared stylesheet supplies all the looks. So a new page is mostly the
-> content in the middle — everything around it is inherited."
+> 🎤 **Script — the plumbing:** "Every page shares one request helper and
+> one UI toolkit, so they all page, search and show errors the same way."
+
+---
+
+## 7. Testing
+
+- `scripts/smoke.ps1` — PowerShell live check (about 100 checks).
+- `postman/PMS_API_Collection.json` + `postman/PMS_Local_Environment.json` —
+  Postman collection (11 folders). Step-by-step guide: `POSTMAN_TUTORIAL.md`.
+- `node scripts/postman_run.js` — runs the same collection without Postman.

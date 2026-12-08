@@ -1,0 +1,163 @@
+{
+  "id": "b7e0c6a2-3f41-4d0e-9a55-6c2f1e8d4a10",
+  "name": "PMS Local",
+  "values": [
+    {
+      "key": "base_url",
+      "value": "http://localhost/PMS/api",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "username",
+      "value": "owner",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "password",
+      "value": "admin123",
+      "type": "secret",
+      "enabled": true
+    },
+    {
+      "key": "run_tag",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "category_id",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "category_prefix",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "category_id_unused",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "custom_prefix",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "item_id_auto",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "item_code_auto",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "item_id_custom",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "item_code_custom",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "item_id_unused",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "stock_in_id",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "stock_in_id_custom",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "stock_in_id_extra",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "stock_before_delivery",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "stock_before_cancel",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "school_id",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "office_id",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "customer_id_unused",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "direct_id",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "bidding_id",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "receipt_no",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "payment_id",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    },
+    {
+      "key": "adjustment_id",
+      "value": "",
+      "type": "default",
+      "enabled": true
+    }
+  ],
+  "_postman_variable_scope": "environment"
+}

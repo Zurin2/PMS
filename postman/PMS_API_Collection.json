@@ -1,0 +1,4562 @@
+{
+  "info": {
+    "_postman_id": "5d3c1f0e-7a52-4c4b-9b8e-0a1b2c3d4e5f",
+    "name": "PMS Inventory & Delivery API",
+    "description": "End-to-end tests for the PMS Inventory Tracking & Delivery Monitoring System.\nPick the \"PMS Local\" environment, then Run Collection. Folders run in order and pass values to each other.\nEach run makes its own test records whose names start with \"Zz\" and end with a run number.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Auth & Security Guards",
+      "item": [
+        {
+          "name": "Logout first (clean start)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// A short unique tag so every run creates fresh test records",
+                  "pm.environment.set(\"run_tag\", String(Date.now()).slice(-7));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth.php?action=logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth.php"
+              ],
+              "query": [
+                {
+                  "key": "action",
+                  "value": "logout"
+                }
+              ]
+            },
+            "description": "Starts every run signed out. Also makes the run_tag used to name test records.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "OPTIONS check → 204",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "OPTIONS",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Not JSON → 415",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 415\", () => pm.response.to.have.status(415));",
+                  "pm.test(\"Says JSON is required\", () => pm.expect(pm.response.json().error).to.equal(\"Requests must be sent as JSON\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "username=owner&password=admin123",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Broken JSON → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Says the JSON is invalid\", () => pm.expect(pm.response.json().error).to.equal(\"Invalid JSON payload\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"username\": \"owner\", ",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Not signed in → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Wrong password → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"wrong-password\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Login → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Returns the signed-in user\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.user_id).to.be.a(\"number\");",
+                  "    pm.expect(j.username).to.equal(pm.environment.get(\"username\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Who am I → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Same user\", () => pm.expect(pm.response.json().username).to.equal(pm.environment.get(\"username\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/auth.php?action=me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth.php"
+              ],
+              "query": [
+                {
+                  "key": "action",
+                  "value": "me"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Categories CRUD",
+      "item": [
+        {
+          "name": "List categories (page 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"At most 5 rows\", () => pm.expect(pm.response.json().data.length).to.be.at.most(5));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/categories.php?page=1&limit=5",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Create category (auto prefix) → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Prefix made automatically (2-10 letters/digits)\", () => pm.expect(j.code_prefix).to.match(/^[A-Z0-9]{2,10}$/));",
+                  "pm.test(\"Description saved\", () => pm.expect(j.description).to.equal(\"Made by the Postman tests\"));",
+                  "pm.environment.set(\"category_id\", j.category_id);",
+                  "pm.environment.set(\"category_prefix\", j.code_prefix);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/categories.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Postman {{run_tag}}\",\n  \"description\": \"Made by the Postman tests\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create category (custom prefix) → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Prefix saved in capitals\", () => pm.expect(j.code_prefix).to.equal((\"U\" + pm.environment.get(\"run_tag\"))));",
+                  "pm.environment.set(\"category_id_unused\", j.category_id);",
+                  "pm.environment.set(\"custom_prefix\", j.code_prefix);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/categories.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Unused {{run_tag}}\",\n  \"code_prefix\": \"u{{run_tag}}\",\n  \"description\": \"Will be deleted\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Duplicate prefix → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/categories.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Dup {{run_tag}}\",\n  \"code_prefix\": \"{{custom_prefix}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Bad prefix → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/categories.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Bad {{run_tag}}\",\n  \"code_prefix\": \"A\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Category options (dropdown)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Plain list that has the new category\", () => {",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows).to.be.an(\"array\");",
+                  "    pm.expect(rows.map(r => r.category_id)).to.include(pm.environment.get(\"category_id\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/categories.php?mode=options",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ],
+              "query": [
+                {
+                  "key": "mode",
+                  "value": "options"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search categories",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Finds both new categories\", () => pm.expect(pm.response.json().pagination.total).to.equal(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/categories.php?search={{run_tag}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{run_tag}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Update category → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Prefix kept when not sent\", () => pm.expect(pm.response.json().code_prefix).to.equal(pm.environment.get(\"custom_prefix\")));",
+                  "pm.test(\"Description updated\", () => pm.expect(pm.response.json().description).to.equal(\"Updated by Postman\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/categories.php?id={{category_id_unused}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{category_id_unused}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Unused {{run_tag}} B\",\n  \"description\": \"Updated by Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete unused category → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"ok is true\", () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/categories.php?id={{category_id_unused}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{category_id_unused}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Items CRUD & Auto-Code",
+      "item": [
+        {
+          "name": "Next item code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"First code in a new category is PREFIX-0001\", () =>",
+                  "    pm.expect(pm.response.json().next_code).to.equal(pm.environment.get(\"category_prefix\") + \"-0001\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?action=next_code&category_id={{category_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "action",
+                  "value": "next_code"
+                },
+                {
+                  "key": "category_id",
+                  "value": "{{category_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Create item without code → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Code filled in automatically\", () => {",
+                  "    const p = pm.environment.get(\"category_prefix\");",
+                  "    pm.expect(j.item_code).to.match(new RegExp(\"^\" + p + \"-\\\\d{4}$\"));",
+                  "});",
+                  "pm.environment.set(\"item_id_auto\", j.item_id);",
+                  "pm.environment.set(\"item_code_auto\", j.item_code);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": {{category_id}},\n  \"name\": \"Zz Auto Item {{run_tag}}\",\n  \"unit\": \"piece\",\n  \"unit_price\": 10,\n  \"low_stock_level\": 5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create item with custom code → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Custom code saved in capitals\", () => pm.expect(j.item_code).to.equal(\"ZZ-C\" + pm.environment.get(\"run_tag\")));",
+                  "pm.environment.set(\"item_id_custom\", j.item_id);",
+                  "pm.environment.set(\"item_code_custom\", j.item_code);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": {{category_id}},\n  \"item_code\": \"zz-c{{run_tag}}\",\n  \"name\": \"Zz Custom Item {{run_tag}}\",\n  \"unit\": \"box\",\n  \"unit_price\": 25.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Duplicate code → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": {{category_id}},\n  \"item_code\": \"ZZ-C{{run_tag}}\",\n  \"name\": \"Zz Dup Item {{run_tag}}\",\n  \"unit\": \"box\",\n  \"unit_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create unused item → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.environment.set(\"item_id_unused\", pm.response.json().item_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": {{category_id}},\n  \"name\": \"Zz Unused Item {{run_tag}}\",\n  \"unit\": \"piece\",\n  \"unit_price\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Bad price (3 decimals) → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category_id\": {{category_id}},\n  \"name\": \"Zz Bad Item {{run_tag}}\",\n  \"unit\": \"piece\",\n  \"unit_price\": 1.234\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Search items by code",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Finds the auto-code item\", () => {",
+                  "    const ids = pm.response.json().data.map(r => r.item_id);",
+                  "    pm.expect(ids).to.include(pm.environment.get(\"item_id_auto\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?search={{item_code_auto}}&page=1&limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{item_code_auto}}"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Filter items by category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Only this category, 3 items\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.pagination.total).to.equal(3);",
+                  "    j.data.forEach(r => pm.expect(r.category_id).to.equal(pm.environment.get(\"category_id\")));",
+                  "});",
+                  "pm.test(\"Numbers are real numbers\", () => {",
+                  "    const r = pm.response.json().data[0];",
+                  "    pm.expect(r.unit_price).to.be.a(\"number\");",
+                  "    pm.expect(r.stock_on_hand).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?category={{category_id}}&limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "{{category_id}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Filter low-stock items",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Every row is at or below its low-stock level\", () =>",
+                  "    pm.response.json().data.forEach(r => pm.expect(r.stock_on_hand).to.be.at.most(r.low_stock_level)));",
+                  "pm.test(\"New item with 0 stock is listed\", () =>",
+                  "    pm.expect(pm.response.json().data.map(r => r.item_id)).to.include(pm.environment.get(\"item_id_auto\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?low_stock=1&category={{category_id}}&limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "low_stock",
+                  "value": "1"
+                },
+                {
+                  "key": "category",
+                  "value": "{{category_id}}"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Item options (dropdown)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Plain list with stock\", () => {",
+                  "    const rows = pm.response.json();",
+                  "    pm.expect(rows).to.be.an(\"array\");",
+                  "    pm.expect(rows[0]).to.have.property(\"stock_on_hand\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?mode=options&status=ACTIVE",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "mode",
+                  "value": "options"
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Change price → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"unit_price\": 12.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Item details show price history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"New price saved\", () => pm.expect(j.unit_price).to.equal(12.5));",
+                  "pm.test(\"Price history has 2 or more rows\", () => pm.expect(j.price_history.length).to.be.at.least(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Changing item code → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_code\": \"NEW-CODE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Archive item → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_custom}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_custom}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ARCHIVED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Restore item → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_custom}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_custom}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Item details show status history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Active again\", () => pm.expect(j.status).to.equal(\"ACTIVE\"));",
+                  "pm.test(\"Archive and restore were logged\", () => pm.expect(j.status_history.length).to.be.at.least(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_custom}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_custom}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Delete unused item → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Removed for good (no history)\", () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_unused}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_unused}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Stock In (Bulk Cart & Single)",
+      "item": [
+        {
+          "name": "Receive one item → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Stock is now 50\", () => pm.expect(j.stock_on_hand).to.equal(50));",
+                  "pm.environment.set(\"stock_in_id\", j.stock_in_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_id\": {{item_id_auto}},\n  \"quantity\": 50,\n  \"date_received\": \"2026-11-10\",\n  \"remarks\": \"Postman single\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Receive cart of 2 items → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Two lines saved\", () => { pm.expect(j.count).to.equal(2); pm.expect(j.stock_in_ids.length).to.equal(2); });",
+                  "pm.test(\"Fresh stock per item\", () => {",
+                  "    pm.expect(j.items[0].stock_on_hand).to.equal(60);",
+                  "    pm.expect(j.items[1].stock_on_hand).to.equal(20);",
+                  "});",
+                  "pm.environment.set(\"stock_in_id_custom\", j.items[1].stock_in_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date_received\": \"2026-11-11\",\n  \"remarks\": \"Postman cart\",\n  \"items\": [\n    {\n      \"item_id\": {{item_id_auto}},\n      \"quantity\": 10\n    },\n    {\n      \"item_id\": {{item_id_custom}},\n      \"quantity\": 20,\n      \"remarks\": \"Line note\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cart with same item twice → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"date_received\": \"2026-11-11\",\n  \"items\": [\n    {\n      \"item_id\": {{item_id_auto}},\n      \"quantity\": 1\n    },\n    {\n      \"item_id\": {{item_id_auto}},\n      \"quantity\": 2\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Receipt log (names filled in)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "const rows = pm.response.json().data;",
+                  "pm.test(\"Two receipts for this item\", () => pm.expect(pm.response.json().pagination.total).to.equal(2));",
+                  "pm.test(\"Every row has name and item_code\", () => rows.forEach(r => {",
+                  "    pm.expect(r.name).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(r.item_code).to.equal(pm.environment.get(\"item_code_auto\"));",
+                  "}));",
+                  "pm.test(\"Newest date first\", () => pm.expect(rows[0].date_received >= rows[1].date_received).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php?item_id={{item_id_auto}}&page=1&limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ],
+              "query": [
+                {
+                  "key": "item_id",
+                  "value": "{{item_id_auto}}"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search receipt log",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Finds all 3 receipt lines\", () => pm.expect(pm.response.json().pagination.total).to.equal(3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php?search={{run_tag}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{run_tag}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Edit receipt quantity → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Stock is now 65\", () => pm.expect(pm.response.json().stock_on_hand).to.equal(65));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php?id={{stock_in_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{stock_in_id}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 55,\n  \"remarks\": \"Edited by Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Receive extra (to delete) → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.environment.set(\"stock_in_id_extra\", pm.response.json().stock_in_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_id\": {{item_id_custom}},\n  \"quantity\": 5,\n  \"date_received\": \"2026-11-11\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete extra receipt → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php?id={{stock_in_id_extra}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{stock_in_id_extra}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 Stock Card (Descending)",
+      "item": [
+        {
+          "name": "Item picker list",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has the test item with its category\", () => {",
+                  "    const it = pm.response.json().items.find(r => r.item_id === pm.environment.get(\"item_id_auto\"));",
+                  "    pm.expect(it).to.be.ok;",
+                  "    pm.expect(it.category).to.be.a(\"string\").and.not.be.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_card.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_card.php"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Stock card ledger",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Category shown\", () => pm.expect(j.item.category).to.be.a(\"string\").and.not.be.empty);",
+                  "pm.test(\"Newest date first\", () => {",
+                  "    for (let i = 1; i < j.entries.length; i++) pm.expect(j.entries[i - 1].move_date >= j.entries[i].move_date).to.be.true;",
+                  "});",
+                  "pm.test(\"Running balance adds up in date order\", () => {",
+                  "    let bal = j.opening_balance;",
+                  "    j.entries.slice().reverse().forEach(e => { bal += e.qty; pm.expect(e.balance).to.equal(bal); });",
+                  "    pm.expect(j.closing_balance).to.equal(bal);",
+                  "});",
+                  "pm.test(\"Closing balance is 65\", () => pm.expect(j.closing_balance).to.equal(65));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_card.php?item_id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_card.php"
+              ],
+              "query": [
+                {
+                  "key": "item_id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Only IN moves",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Every row is IN\", () => pm.response.json().entries.forEach(e => pm.expect(e.move_type).to.equal(\"IN\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_card.php?item_id={{item_id_auto}}&move_type=IN",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_card.php"
+              ],
+              "query": [
+                {
+                  "key": "item_id",
+                  "value": "{{item_id_auto}}"
+                },
+                {
+                  "key": "move_type",
+                  "value": "IN"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Page 2 with 1 row per page",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"One row on page 2\", () => pm.expect(j.entries.length).to.equal(1));",
+                  "pm.test(\"Page info correct\", () => { pm.expect(j.pagination.page).to.equal(2); pm.expect(j.pagination.has_prev).to.be.true; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_card.php?item_id={{item_id_auto}}&page=2&limit=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_card.php"
+              ],
+              "query": [
+                {
+                  "key": "item_id",
+                  "value": "{{item_id_auto}}"
+                },
+                {
+                  "key": "page",
+                  "value": "2"
+                },
+                {
+                  "key": "limit",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Bad date → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_card.php?item_id={{item_id_auto}}&from=2026-13-45",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_card.php"
+              ],
+              "query": [
+                {
+                  "key": "item_id",
+                  "value": "{{item_id_auto}}"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-13-45"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "From after To → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_card.php?item_id={{item_id_auto}}&from=2026-12-31&to=2026-01-01",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_card.php"
+              ],
+              "query": [
+                {
+                  "key": "item_id",
+                  "value": "{{item_id_auto}}"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-12-31"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-01-01"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 Customers CRUD",
+      "item": [
+        {
+          "name": "Create school (repeated contact) → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Repeated contact saved once\", () => pm.expect(j.contacts_saved).to.equal(1));",
+                  "pm.environment.set(\"school_id\", j.customer_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customers.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz School {{run_tag}}\",\n  \"address\": \"1 Test Ave, Zamboanga City\",\n  \"customer_type\": \"SCHOOL\",\n  \"school_level\": \"ELEMENTARY\",\n  \"head_name\": \"Ms. Test Head\",\n  \"contacts\": [\n    {\n      \"contact_type\": \"MOBILE\",\n      \"contact_value\": \"0917{{run_tag}}\"\n    },\n    {\n      \"contact_type\": \"MOBILE\",\n      \"contact_value\": \"0917{{run_tag}}\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create office → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.environment.set(\"office_id\", pm.response.json().customer_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customers.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Office {{run_tag}}\",\n  \"address\": \"2 Test Ave, Zamboanga City\",\n  \"customer_type\": \"OFFICE\",\n  \"office_type\": \"GOVERNMENT\",\n  \"contact_person\": \"Mr. Test Person\",\n  \"contacts\": [\n    {\n      \"contact_type\": \"EMAIL\",\n      \"contact_value\": \"office{{run_tag}}@example.com\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Create unused customer → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.environment.set(\"customer_id_unused\", pm.response.json().customer_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customers.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Unused Customer {{run_tag}}\",\n  \"address\": \"3 Test Ave\",\n  \"customer_type\": \"SCHOOL\",\n  \"school_level\": \"COLLEGE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Missing school level → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customers.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Bad {{run_tag}}\",\n  \"address\": \"X\",\n  \"customer_type\": \"SCHOOL\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Search customers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Finds the 3 test customers\", () => pm.expect(pm.response.json().pagination.total).to.equal(3));",
+                  "pm.test(\"Contacts come with each row\", () => pm.response.json().data.forEach(r => pm.expect(r.contacts).to.be.an(\"array\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/customers.php?search={{run_tag}}&page=1&limit=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{run_tag}}"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search by phone number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Finds the school through its contact\", () =>",
+                  "    pm.expect(pm.response.json().data.map(r => r.customer_id)).to.include(pm.environment.get(\"school_id\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/customers.php?search=0917{{run_tag}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "0917{{run_tag}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Only offices",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Every row is OFFICE\", () => pm.response.json().data.forEach(r => pm.expect(r.customer_type).to.equal(\"OFFICE\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/customers.php?type=OFFICE&limit=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "OFFICE"
+                },
+                {
+                  "key": "limit",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Customer options (dropdown)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Plain list with type\", () => pm.expect(pm.response.json()[0]).to.have.property(\"customer_type\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/customers.php?mode=options",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "mode",
+                  "value": "options"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "One customer with balances",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Has account totals\", () => [\"delivery_count\", \"total_billed\", \"total_paid\", \"outstanding\"].forEach(k => pm.expect(j).to.have.property(k)));",
+                  "pm.test(\"Nothing owed yet\", () => pm.expect(j.outstanding).to.equal(0));",
+                  "pm.test(\"One contact\", () => pm.expect(j.contacts.length).to.equal(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/customers.php?id={{school_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{school_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Update office → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customers.php?id={{office_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{office_id}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Office {{run_tag}}\",\n  \"address\": \"2 Test Ave, Zamboanga City\",\n  \"customer_type\": \"OFFICE\",\n  \"office_type\": \"PRIVATE\",\n  \"contact_person\": \"Ms. Updated Person\",\n  \"contacts\": [\n    {\n      \"contact_type\": \"EMAIL\",\n      \"contact_value\": \"office{{run_tag}}@example.com\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete unused customer → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/customers.php?id={{customer_id_unused}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{customer_id_unused}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 Deliveries & Stock Reduction Proof",
+      "item": [
+        {
+          "name": "Read stock before delivery",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.environment.set(\"stock_before_delivery\", pm.response.json().stock_on_hand);",
+                  "pm.test(\"Stock is 65\", () => pm.expect(pm.response.json().stock_on_hand).to.equal(65));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Create DIRECT delivery → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.environment.set(\"direct_id\", j.delivery_id);",
+                  "pm.environment.set(\"receipt_no\", j.receipt_no);",
+                  "pm.test(\"Receipt number made\", () => pm.expect(j.receipt_no).to.match(/^DR-\\d{4}-\\d{4}$/));",
+                  "pm.test(\"Stock reduced by exactly 4\", () => {",
+                  "    const u = j.stock_updates.find(x => x.item_id === pm.environment.get(\"item_id_auto\"));",
+                  "    pm.expect(u.delivered_qty).to.equal(4);",
+                  "    pm.expect(u.remaining_stock).to.equal(pm.environment.get(\"stock_before_delivery\") - 4);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": {{school_id}},\n  \"delivery_date\": \"2026-11-12\",\n  \"order_type\": \"DIRECT\",\n  \"po_number\": \"PO-{{run_tag}}\",\n  \"po_date\": \"2026-11-12\",\n  \"items\": [\n    {\n      \"item_id\": {{item_id_auto}},\n      \"quantity\": 4,\n      \"unit_price\": 12.5\n    },\n    {\n      \"item_id\": {{item_id_custom}},\n      \"quantity\": 2,\n      \"unit_price\": 25.5\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Fresh item stock matches",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Item stock went down by 4\", () =>",
+                  "    pm.expect(pm.response.json().stock_on_hand).to.equal(pm.environment.get(\"stock_before_delivery\") - 4));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Create BIDDING for office → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.environment.set(\"bidding_id\", pm.response.json().delivery_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": {{office_id}},\n  \"delivery_date\": \"2026-11-12\",\n  \"order_type\": \"BIDDING\",\n  \"bid_ref_no\": \"BID-{{run_tag}}\",\n  \"delivery_deadline\": \"2026-11-30\",\n  \"items\": [\n    {\n      \"item_id\": {{item_id_auto}},\n      \"quantity\": 3,\n      \"unit_price\": 12.5\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "BIDDING for a school → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": {{school_id}},\n  \"delivery_date\": \"2026-11-12\",\n  \"order_type\": \"BIDDING\",\n  \"bid_ref_no\": \"BID-X{{run_tag}}\",\n  \"delivery_deadline\": \"2026-11-30\",\n  \"items\": [\n    {\n      \"item_id\": {{item_id_auto}},\n      \"quantity\": 1,\n      \"unit_price\": 12.5\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Not enough stock → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customer_id\": {{school_id}},\n  \"delivery_date\": \"2026-11-12\",\n  \"order_type\": \"DIRECT\",\n  \"po_number\": \"PO-X{{run_tag}}\",\n  \"po_date\": \"2026-11-12\",\n  \"items\": [\n    {\n      \"item_id\": {{item_id_auto}},\n      \"quantity\": 99999,\n      \"unit_price\": 12.5\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Office with bidding → school → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/customers.php?id={{office_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{office_id}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Zz Office {{run_tag}}\",\n  \"address\": \"2 Test Ave, Zamboanga City\",\n  \"customer_type\": \"SCHOOL\",\n  \"school_level\": \"COLLEGE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete stock-in already used → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php?id={{stock_in_id_custom}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{stock_in_id_custom}}"
+                }
+              ]
+            },
+            "description": "The custom item received 20 and delivered 2; removing the 20 would make stock negative."
+          }
+        },
+        {
+          "name": "Shrink used stock-in → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/stock_in.php?id={{stock_in_id_custom}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "stock_in.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{stock_in_id_custom}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Receipt page shows PO number",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const html = pm.response.text();",
+                  "pm.test(\"Is an HTML page\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"text/html\"));",
+                  "pm.test(\"Shows the PO number\", () => pm.expect(html).to.include(\"PO-\" + pm.environment.get(\"run_tag\")));",
+                  "pm.test(\"No PHP warnings\", () => [\"Warning:\", \"Notice:\", \"Deprecated:\", \"Fatal error\"].forEach(w => pm.expect(html).to.not.include(w)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/receipt.php?id={{direct_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "receipt.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{direct_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Receipt page shows bid ref",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const html = pm.response.text();",
+                  "pm.test(\"Shows the bid reference\", () => pm.expect(html).to.include(\"BID-\" + pm.environment.get(\"run_tag\")));",
+                  "pm.test(\"No PHP warnings\", () => [\"Warning:\", \"Notice:\", \"Deprecated:\"].forEach(w => pm.expect(html).to.not.include(w)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/receipt.php?id={{bidding_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "receipt.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{bidding_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search deliveries by PO",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "const r = pm.response.json().data[0];",
+                  "pm.test(\"One match, unpaid\", () => { pm.expect(pm.response.json().pagination.total).to.equal(1); pm.expect(r.payment_status).to.equal(\"UNPAID\"); });",
+                  "pm.test(\"Money is a number\", () => pm.expect(r.total_amount).to.equal(101));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php?search=PO-{{run_tag}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "PO-{{run_tag}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "One delivery with lines",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Two lines\", () => pm.expect(j.items.length).to.equal(2));",
+                  "pm.test(\"Total is 101.00\", () => pm.expect(j.total_amount).to.equal(101));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php?id={{direct_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{direct_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 Payments",
+      "item": [
+        {
+          "name": "Partial payment → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Balance left is 60.75\", () => pm.expect(j.remaining_balance).to.equal(60.75));",
+                  "pm.environment.set(\"payment_id\", j.payment_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"delivery_id\": {{direct_id}},\n  \"amount\": 40.25,\n  \"payment_date\": \"2026-11-15\",\n  \"method\": \"CASH\",\n  \"reference_no\": \"OR-{{run_tag}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Overpay → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"delivery_id\": {{direct_id}},\n  \"amount\": 1000,\n  \"payment_date\": \"2026-11-15\",\n  \"method\": \"CASH\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "3 decimals → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/payments.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"delivery_id\": {{direct_id}},\n  \"amount\": 1.234,\n  \"payment_date\": \"2026-11-15\",\n  \"method\": \"CASH\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Payments for this delivery",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "const j = pm.response.json();",
+                  "pm.test(\"One payment of 40.25\", () => { pm.expect(j.pagination.total).to.equal(1); pm.expect(j.data[0].amount).to.equal(40.25); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/payments.php?delivery_id={{direct_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments.php"
+              ],
+              "query": [
+                {
+                  "key": "delivery_id",
+                  "value": "{{direct_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search + method filter",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Finds the payment\", () => pm.expect(pm.response.json().data.map(r => r.payment_id)).to.include(pm.environment.get(\"payment_id\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/payments.php?search=OR-{{run_tag}}&method=CASH",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments.php"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "OR-{{run_tag}}"
+                },
+                {
+                  "key": "method",
+                  "value": "CASH"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Other method finds nothing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"No CHECK payments\", () => pm.expect(pm.response.json().pagination.total).to.equal(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/payments.php?delivery_id={{direct_id}}&method=CHECK",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "payments.php"
+              ],
+              "query": [
+                {
+                  "key": "delivery_id",
+                  "value": "{{direct_id}}"
+                },
+                {
+                  "key": "method",
+                  "value": "CHECK"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Delivery now PARTIAL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Payment status PARTIAL\", () => pm.expect(pm.response.json().payment_status).to.equal(\"PARTIAL\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php?id={{direct_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{direct_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 Physical Count",
+      "item": [
+        {
+          "name": "System qty on a date",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"58 on hand (65 - 4 - 3)\", () => pm.expect(pm.response.json().system_qty).to.equal(58));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/adjustments.php?action=balance&item_id={{item_id_auto}}&date=2026-11-13",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "adjustments.php"
+              ],
+              "query": [
+                {
+                  "key": "action",
+                  "value": "balance"
+                },
+                {
+                  "key": "item_id",
+                  "value": "{{item_id_auto}}"
+                },
+                {
+                  "key": "date",
+                  "value": "2026-11-13"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Record count → 201",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Variance is -1\", () => { pm.expect(j.system_qty).to.equal(58); pm.expect(j.variance).to.equal(-1); });",
+                  "pm.environment.set(\"adjustment_id\", j.adjustment_id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/adjustments.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "adjustments.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_id\": {{item_id_auto}},\n  \"counted_quantity\": 57,\n  \"adjust_date\": \"2026-11-13\",\n  \"reason\": \"Postman count\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Backdated count that breaks later stock → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/adjustments.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "adjustments.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_id\": {{item_id_custom}},\n  \"counted_quantity\": 0,\n  \"adjust_date\": \"2026-11-11\",\n  \"reason\": \"Too low\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Archive custom item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_custom}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_custom}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ARCHIVED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Count archived item → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/adjustments.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "adjustments.php"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_id\": {{item_id_custom}},\n  \"counted_quantity\": 18,\n  \"adjust_date\": \"2026-11-13\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Restore custom item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_custom}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_custom}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Count history for item",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "const j = pm.response.json();",
+                  "pm.test(\"One count, variance -1\", () => { pm.expect(j.pagination.total).to.equal(1); pm.expect(j.data[0].variance).to.equal(-1); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/adjustments.php?item_id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "adjustments.php"
+              ],
+              "query": [
+                {
+                  "key": "item_id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Search count history",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "pm.test(\"Finds the count\", () => pm.expect(pm.response.json().data.map(r => r.adjustment_id)).to.include(pm.environment.get(\"adjustment_id\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/adjustments.php?search={{item_code_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "adjustments.php"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "{{item_code_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 Dashboard & Reports",
+      "item": [
+        {
+          "name": "Dashboard numbers",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"All main numbers present\", () => [\"revenue_total_ytd\", \"revenue_this_month\", \"collected_ytd\", \"outstanding\",",
+                  "    \"inventory_valuation\", \"stock_on_hand_units\", \"item_count\", \"active_items\", \"low_stock_items\",",
+                  "    \"deliveries_this_year\", \"cancelled_this_year\"].forEach(k => pm.expect(j[k]).to.be.a(\"number\")));",
+                  "pm.test(\"6 trend months\", () => pm.expect(j.revenue_trend.length).to.equal(6));",
+                  "pm.test(\"Lists are arrays\", () => { pm.expect(j.top_items).to.be.an(\"array\"); pm.expect(j.low_stock).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/dashboard.php",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "dashboard.php"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Movement matrix (page 1)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Has data[] and pagination\", () => {",
+                  "    const j = pm.response.json();",
+                  "    pm.expect(j.data).to.be.an(\"array\");",
+                  "    [\"page\", \"limit\", \"total\", \"total_pages\", \"has_prev\", \"has_next\"].forEach(k => pm.expect(j.pagination).to.have.property(k));",
+                  "});",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Every row adds up\", () => j.data.forEach(r => pm.expect((r.beginning + r.in_qty - r.out_qty + r.adj === r.ending)).to.be.true));",
+                  "pm.test(\"Totals add up\", () => { const r = j.totals; pm.expect((r.beginning + r.in_qty - r.out_qty + r.adj === r.ending)).to.be.true; });"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reports.php?report=matrix&from=2026-01-01&to=2026-12-31&page=1&limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reports.php"
+              ],
+              "query": [
+                {
+                  "key": "report",
+                  "value": "matrix"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Matrix for test category",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json().data[0];",
+                  "pm.test(\"Test item: in 65, out 7, adj -1, end 57\", () => {",
+                  "    pm.expect(r.in_qty).to.equal(65); pm.expect(r.out_qty).to.equal(7);",
+                  "    pm.expect(r.adj).to.equal(-1); pm.expect(r.ending).to.equal(57);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reports.php?report=matrix&from=2026-01-01&to=2026-12-31&category={{category_id}}&search={{item_code_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reports.php"
+              ],
+              "query": [
+                {
+                  "key": "report",
+                  "value": "matrix"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31"
+                },
+                {
+                  "key": "category",
+                  "value": "{{category_id}}"
+                },
+                {
+                  "key": "search",
+                  "value": "{{item_code_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Matrix all rows (print)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Every row returned\", () => pm.expect(j.data.length).to.equal(j.pagination.total));",
+                  "pm.test(\"Totals equal sum of rows\", () => {",
+                  "    const s = (k) => j.data.reduce((a, r) => a + r[k], 0);",
+                  "    [\"beginning\", \"in_qty\", \"out_qty\", \"adj\", \"ending\"].forEach(k => pm.expect(j.totals[k]).to.equal(s(k)));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reports.php?report=matrix&from=2026-01-01&to=2026-12-31&limit=all",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reports.php"
+              ],
+              "query": [
+                {
+                  "key": "report",
+                  "value": "matrix"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31"
+                },
+                {
+                  "key": "limit",
+                  "value": "all"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Summary report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const j = pm.response.json();",
+                  "pm.test(\"Has all fields\", () => [\"revenue\", \"collected\", \"deliveries_count\", \"cancelled_count\", \"outflow_value\"].forEach(k => pm.expect(j[k]).to.be.a(\"number\")));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reports.php?report=summary&from=2026-01-01&to=2026-12-31",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reports.php"
+              ],
+              "query": [
+                {
+                  "key": "report",
+                  "value": "summary"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Revenue report",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json();",
+                  "pm.test(\"12 months, gaps filled\", () => pm.expect(rows.length).to.equal(12));",
+                  "pm.test(\"Delivered never more than all orders\", () => rows.forEach(r => pm.expect(r.total_deliveries).to.be.at.least(r.deliveries_count)));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reports.php?report=revenue&from=2026-01-01&to=2026-12-31",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reports.php"
+              ],
+              "query": [
+                {
+                  "key": "report",
+                  "value": "revenue"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-01-01"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12-31"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "From after To → 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/reports.php?report=summary&from=2026-12-31&to=2026-01-01",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "reports.php"
+              ],
+              "query": [
+                {
+                  "key": "report",
+                  "value": "summary"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-12-31"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-01-01"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 Cancel, Cleanup & Logout",
+      "item": [
+        {
+          "name": "Cancel paid delivery → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php?id={{direct_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{direct_id}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CANCELLED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete before cancel → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php?id={{bidding_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{bidding_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Read stock before cancel",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.environment.set(\"stock_before_cancel\", pm.response.json().stock_on_hand);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Cancel unpaid delivery → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Status CANCELLED\", () => pm.expect(pm.response.json().status).to.equal(\"CANCELLED\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php?id={{bidding_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{bidding_id}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CANCELLED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Stock came back",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"3 units returned to stock\", () =>",
+                  "    pm.expect(pm.response.json().stock_on_hand).to.equal(pm.environment.get(\"stock_before_cancel\") + 3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_auto}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_auto}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Cancel again → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php?id={{bidding_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{bidding_id}}"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"CANCELLED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete cancelled delivery → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/deliveries.php?id={{bidding_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "deliveries.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{bidding_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Delete category in use → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/categories.php?id={{category_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "categories.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{category_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Delete item with history → archived",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Archived, not removed\", () => pm.expect(pm.response.json().archived).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/items.php?id={{item_id_custom}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "items.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{item_id_custom}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Delete customer with deliveries → 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/customers.php?id={{school_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "customers.php"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "{{school_id}}"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Logout → 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"ok is true\", () => pm.expect(pm.response.json().ok).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth.php?action=logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth.php"
+              ],
+              "query": [
+                {
+                  "key": "action",
+                  "value": "logout"
+                }
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Signed out → 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/auth.php?action=me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth.php"
+              ],
+              "query": [
+                {
+                  "key": "action",
+                  "value": "me"
+                }
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    }
+  ],
+  "variable": []
+}

@@ -26,16 +26,18 @@ PMS/
 │   ├── 04_seed.sql           # Default categories + owner account
 │   ├── 05_reports.sql        # Analytical queries
 │   ├── 06_procedures.sql     # sp_record_delivery_payment (atomic, row-locked payments)
-│   └── 07_sample_data.sql    # Optional sample/demo dataset (items, stock, deliveries, payments) — safe to re-run
+│   ├── 07_sample_data.sql    # Optional sample/demo dataset (items, stock, deliveries, payments) — safe to re-run
+│   ├── 08_advanced_objects.sql # Reporting views, delivery status guard, item status log
+│   └── 09_item_code_automation.sql # Category code prefix + description, automatic item codes, speed indexes
 ├── config/db.php             # PDO singleton collation-pinned (utf8mb4_unicode_ci)
-├── api/                      # 13 JSON endpoints (see API_SPEC.md for the full contract)
+├── api/                      # JSON endpoints + receipt page (see API_SPEC.md; lists are paged)
 │   ├── _bootstrap.php        # Session, JSON responders, SQLSTATE->409 mapper
 │   ├── auth.php              # login / me / logout
-│   ├── items.php             # CRUD + archive + price history (triggers)
-│   ├── categories.php        # Category CRUD
+│   ├── items.php             # CRUD + automatic item codes + archive/restore + price & status history
+│   ├── categories.php        # Category CRUD with code prefix + description
 │   ├── customers.php         # customer + school/office subtype + contacts (transactional)
-│   ├── stock_in.php          # Stock receipts (+ delete guard via trigger)
-│   ├── stock_card.php        # Movement ledger with running balance
+│   ├── stock_in.php          # Stock receipts: single or cart, edit + delete guards
+│   ├── stock_card.php        # Movement ledger with running balance, newest first
 │   ├── deliveries.php        # Atomic delivery transactions (DIRECT/BIDDING subtypes)
 │   ├── payments.php          # Payment recording (overpay guard)
 │   ├── adjustments.php       # Physical count variance records
@@ -45,10 +47,12 @@ PMS/
 ├── css/app.css               # Full design system (single source of UI classes)
 ├── js/                       # api.js (wb client), ui.js (shell/toasts/modals), per-page JS
 ├── scripts/
-│   ├── smoke.ps1             # 24-test live HTTP smoke suite (PowerShell + curl.exe)
+│   ├── smoke.ps1             # ~100-check live HTTP smoke suite (PowerShell + curl.exe)
+│   ├── postman_run.js        # Runs the Postman collection with plain Node (no Newman needed)
 │   ├── _pw.php               # Temp owner-password helper used by smoke.ps1
 │   ├── api_tests.sh          # Legacy cURL tests (bash)
 │   └── verify.php            # Legacy verifier
+├── postman/                  # PMS_API_Collection.json + PMS_Local_Environment.json (see POSTMAN_TUTORIAL.md)
 ├── login.html                # Auth page
 ├── dashboard.html            # Live KPIs + low stock
 ├── items.html                # Inventory catalog & low-stock tags
@@ -124,7 +128,7 @@ Both should turn green. If MySQL refuses to start, see Troubleshooting below.
 
 ### 4. Import the database (once, on a fresh laptop)
 The app expects a database named `pms_inventory`. Load the SQL files **in numbered order**:
-`01`–`06` are **required**, `07` is **optional** demo data.
+`01`–`06`, `08` and `09` are **required**, `07` is **optional** demo data.
 
 | # | File | What it creates | Safe to re-run? |
 | :--- | :--- | :--- | :--- |
@@ -135,21 +139,24 @@ The app expects a database named `pms_inventory`. Load the SQL files **in number
 | 5 | `05_reports.sql` | Nothing — runs a sample movement report (read-only) | Yes |
 | 6 | `06_procedures.sql` | `sp_record_delivery_payment` | Yes |
 | 7 | `07_sample_data.sql` | Optional demo data | Yes (guarded) |
+| 8 | `08_advanced_objects.sql` | 3 reporting views, `item_status_log`, 2 more triggers | Yes |
+| 9 | `09_item_code_automation.sql` | Category `code_prefix` + `description`, `fn_next_item_code`, `trg_item_auto_code`, refreshed `v_item_stock`, 5 indexes | Yes (MariaDB 10.4+; uses `IF NOT EXISTS`) |
 
 **Option A — phpMyAdmin (easiest):** open `http://localhost/phpmyadmin` → *New* → create
 database name `pms_inventory`, collation `utf8mb4_unicode_ci` → select it → *Import* tab →
 upload each file in order: `01_schema.sql`, `02_views.sql`, `03_triggers.sql`, `04_seed.sql`,
-`05_reports.sql`, `06_procedures.sql` (then optionally `07_sample_data.sql`).
+`05_reports.sql`, `06_procedures.sql`, optionally `07_sample_data.sql`, then `08_advanced_objects.sql`
+and `09_item_code_automation.sql`.
 
 **Option B — command line (paste all in one go):**
 ```
-"C:\xampp\mysql\bin\mysql.exe" -u root -e "source C:/xampp/htdocs/PMS/sql/01_schema.sql; source C:/xampp/htdocs/PMS/sql/02_views.sql; source C:/xampp/htdocs/PMS/sql/03_triggers.sql; source C:/xampp/htdocs/PMS/sql/04_seed.sql; source C:/xampp/htdocs/PMS/sql/05_reports.sql; source C:/xampp/htdocs/PMS/sql/06_procedures.sql;"
+"C:\xampp\mysql\bin\mysql.exe" -u root -e "source C:/xampp/htdocs/PMS/sql/01_schema.sql; source C:/xampp/htdocs/PMS/sql/02_views.sql; source C:/xampp/htdocs/PMS/sql/03_triggers.sql; source C:/xampp/htdocs/PMS/sql/04_seed.sql; source C:/xampp/htdocs/PMS/sql/05_reports.sql; source C:/xampp/htdocs/PMS/sql/06_procedures.sql; source C:/xampp/htdocs/PMS/sql/08_advanced_objects.sql; source C:/xampp/htdocs/PMS/sql/09_item_code_automation.sql;"
 ```
-With demo data, append `source C:/xampp/htdocs/PMS/sql/07_sample_data.sql;` before the closing quote.
-Files 02, 03, 05, 06 and 07 can be re-run safely. `01_schema.sql` cannot (tables already exist):
+With demo data, add `source C:/xampp/htdocs/PMS/sql/07_sample_data.sql;` right after `06_procedures.sql`.
+Files 02–09 can be re-run safely. `01_schema.sql` cannot (tables already exist):
 to rebuild from scratch run `DROP DATABASE pms_inventory;` first.
 
-**Quick sanity check** in phpMyAdmin: 16 tables (15 + `item_stock_audit`), 3 views, 10 triggers, 1 procedure, 1 function (`fn_min_balance_from`).
+**Quick sanity check** in phpMyAdmin: 17 tables, 6 views, 13 triggers, 1 procedure, 2 functions (`fn_min_balance_from`, `fn_next_item_code`).
 With demo data: 14 items, 7 customers, 9 deliveries, 6 payments, 3 adjustments.
 
 **Optional — sample demo data:** to see populated screens right away (instead of starting
@@ -190,11 +197,20 @@ Run the live smoke suite (expects Apache + MySQL running):
 ```
 powershell -ExecutionPolicy Bypass -File C:\xampp\htdocs\PMS\scripts\smoke.ps1
 ```
-24 checks: auth (401/200/me), item CRUD + duplicate 409 + price history trigger,
-stock-in, stock card running balances, insufficient stock 409, delivery transaction,
-overpay 409, payment, cancel guard 409, physical count adjustment, dashboard,
-reports (matrix/summary), receipt HTML, category delete restriction 409.
+About 100 checks: request guards (204 / 415 / 400 / 401), category CRUD and automatic
+prefixes, automatic item codes, price and status history, single and cart stock-in, receipt
+log names, stock card newest-first with true running balances, exact stock reduction after a
+delivery, receipt PO/bid headers, bidding-for-school and office-to-school blocks, payments
+(2-decimal and overpay checks), backdated physical counts, dashboard and report totals, cancel
+and delete guards. It ends with `RESULT: N passed / 0 failed` and exits with code 1 on any failure.
 The suite temporarily swaps the owner password and restores the original hash afterwards.
+
+Postman (or plain Node) end-to-end tests — 11 folders, 100+ requests, 200+ checks:
+```
+node C:\xampp\htdocs\PMS\scripts\postman_run.js
+```
+For the click-by-click Postman guide see [POSTMAN_TUTORIAL.md](POSTMAN_TUTORIAL.md).
+Both suites create their own test records (names start with `Zz`) and leave them in the database.
 
 Stock invariant enforced end-to-end: `Beginning + In − Out + Adj == Ending`.
 
