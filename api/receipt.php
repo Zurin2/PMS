@@ -21,17 +21,17 @@ if ($id <= 0) {
 
 /* ---------- All data collection + 404 handling BEFORE any HTML ---------- */
 
+// v_delivery_detail carries the order subtype (PO / bid fields) and money totals;
+// v_customer_account carries the customer subtype fields (school / office).
 $st = $pdo->prepare(
-    'SELECT d.delivery_id, d.receipt_no, d.delivery_date, d.order_type, d.status,
+    'SELECT v.delivery_id, v.receipt_no, v.delivery_date, v.order_type, v.status,
             v.total_amount, v.total_paid, v.balance,
-            c.customer_id, c.name AS customer_name, c.address, c.customer_type,
-            s.school_level, s.head_name, o.office_type, o.contact_person
-     FROM delivery d
-     JOIN v_delivery_balance v ON v.delivery_id = d.delivery_id
-     JOIN customer c ON c.customer_id = d.customer_id
-     LEFT JOIN school s ON s.customer_id = d.customer_id
-     LEFT JOIN office o ON o.customer_id = d.customer_id
-     WHERE d.delivery_id = ?'
+            v.po_number, v.po_date, v.bid_ref_no, v.delivery_deadline,
+            v.customer_id, v.customer_name, ca.address, v.customer_type,
+            ca.school_level, ca.head_name, ca.office_type, ca.contact_person
+     FROM v_delivery_detail v
+     JOIN v_customer_account ca ON ca.customer_id = v.customer_id
+     WHERE v.delivery_id = ?'
 );
 $st->execute([$id]);
 $d = $st->fetch();
