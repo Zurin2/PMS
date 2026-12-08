@@ -3,6 +3,8 @@
   UI.shell('deliveries', 'Deliveries');
   await UI.guard();
   const content = document.getElementById('content');
+  const COLS = 11;
+  const OPT = UI.OPT;
 
   content.innerHTML = `
     <div class="card">
@@ -25,10 +27,10 @@
         </div>
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;padding-bottom:9px">
           <input type="checkbox" id="dvUnpaid"> Unpaid only</label>
-        <div class="col"><label class="fl" for="dvFrom">From</label><input type="date" id="dvFrom"></div>
-        <div class="col"><label class="fl" for="dvTo">To</label><input type="date" id="dvTo"></div>
+        <div class="col"><label class="fl" for="dvFrom">From ${OPT}</label><input type="date" id="dvFrom"></div>
+        <div class="col"><label class="fl" for="dvTo">To ${OPT}</label><input type="date" id="dvTo"></div>
         <div style="flex:1;min-width:200px">
-          <label class="fl" for="dvSearch">Search</label>
+          <label class="fl" for="dvSearch">Search ${OPT}</label>
           <input type="search" id="dvSearch" placeholder="Receipt, customer, PO/ref…">
         </div>
         <span style="flex:1"></span>
@@ -39,11 +41,12 @@
           <thead><tr>
             <th>Receipt no</th><th>Date</th><th>Customer</th><th>Type</th><th>PO/Ref</th>
             <th class="num">Total</th><th class="num">Paid</th><th class="num">Balance</th>
-            <th>Status</th><th style="text-align:right">Actions</th>
+            <th>Payment</th><th>Status</th><th style="text-align:right">Actions</th>
           </tr></thead>
-          <tbody id="dvRows">${UI.emptyRow(10, 'Loading…')}</tbody>
+          <tbody id="dvRows">${UI.emptyRow(COLS, 'Loading…')}</tbody>
         </table>
       </div></div>
+      <div id="dvPager"></div>
     </div>`;
 
   const stEl = document.getElementById('dvStatus');
@@ -51,33 +54,44 @@
   const unEl = document.getElementById('dvUnpaid');
   const frEl = document.getElementById('dvFrom');
   const toEl = document.getElementById('dvTo');
+  const seEl = document.getElementById('dvSearch');
   const tbody = document.getElementById('dvRows');
-  UI.addSearch('dvSearch', tbody);
   let list = [];
+  const state = { page: 1, limit: 20 };
+  let ctrl = null;
 
   const custName = (d) => d.customer_name ?? d.name ?? '—';
+  const payTone = (s) => ({ PAID: 'pos', PARTIAL: 'warn', UNPAID: 'neg' }[s] || 'mute');
 
   async function load() {
-    const p = new URLSearchParams();
+    if (frEl.value && toEl.value && frEl.value > toEl.value) {
+      tbody.innerHTML = UI.emptyRow(COLS, 'The From date must not be after the To date.');
+      UI.pagination('dvPager', null);
+      return;
+    }
+    const p = new URLSearchParams({ page: state.page, limit: state.limit });
     if (stEl.value) p.set('status', stEl.value);
     if (tyEl.value) p.set('order_type', tyEl.value);
     if (unEl.checked) p.set('unpaid', '1');
     if (frEl.value) p.set('from', frEl.value);
     if (toEl.value) p.set('to', toEl.value);
-    const q = p.toString();
-    tbody.innerHTML = UI.emptyRow(10, 'Loading…');
+    if (seEl.value.trim()) p.set('search', seEl.value.trim());
+    if (ctrl) ctrl.abort();
+    ctrl = new AbortController();
     try {
-      const r = await wb.get('deliveries.php' + (q ? '?' + q : ''));
-      list = Array.isArray(r) ? r : (r.deliveries || []);
+      const r = await wb.get('deliveries.php?' + p.toString(), { signal: ctrl.signal });
+      list = UI.rows(r);
       render();
+      UI.pagination('dvPager', r.pagination, (page, limit) => { state.page = page; state.limit = limit; load(); });
     } catch (ex) {
+      if (UI.isAbort(ex)) return;
       UI.toast(ex.message, 'err');
-      tbody.innerHTML = UI.emptyRow(10, 'Could not load deliveries.');
+      tbody.innerHTML = UI.emptyRow(COLS, 'Could not load deliveries.');
     }
   }
 
   function render() {
-    if (!list.length) { tbody.innerHTML = UI.emptyRow(10, 'No deliveries found.'); return; }
+    if (!list.length) { tbody.innerHTML = UI.emptyRow(COLS, 'No deliveries found.'); return; }
     tbody.innerHTML = list.map(d => {
       const bal = Number(d.balance || 0);
       const id = Number(d.delivery_id);
@@ -99,6 +113,7 @@
         <td class="num">${UI.money(d.total_amount)}</td>
         <td class="num">${UI.money(d.total_paid)}</td>
         <td class="num${bal > 0 ? ' tag-low' : ''}">${UI.money(bal)}</td>
+        <td>${d.status === 'CANCELLED' ? '<span style="color:var(--faint)">—</span>' : UI.badge(d.payment_status, payTone(d.payment_status))}</td>
         <td>${UI.badge(d.status, UI.statusTone(d.status))}</td>
         <td style="text-align:right;white-space:nowrap">${btns.join(' ')}</td>
       </tr>`;
@@ -166,7 +181,8 @@
             ${mv('Paid', UI.money(paid))}
             ${mv('Balance', UI.money(bal))}
           </div>`,
-        footerHTML: `<button class="btn" type="button" data-close>Close</button>`
+        footerHTML: `<button class="btn" type="button" data-close>Close</button>
+                     <a class="btn primary" href="api/receipt.php?id=${Number(id)}" target="_blank" rel="noopener">Print Receipt</a>`
       });
       m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
     } catch (ex) { UI.toast(ex.message, 'err'); }
@@ -201,6 +217,8 @@
     }
   });
 
-  [stEl, tyEl, unEl, frEl, toEl].forEach(el => el.addEventListener('change', load));
+  const reset = () => { state.page = 1; load(); };
+  [stEl, tyEl, unEl, frEl, toEl].forEach(el => el.addEventListener('change', reset));
+  seEl.addEventListener('input', UI.debounce(reset, 300));
   await load();
 })();
