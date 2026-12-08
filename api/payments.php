@@ -3,10 +3,12 @@ declare(strict_types=1);
 // =============================================================
 // PMS Inventory Tracking & Delivery Monitoring System
 // File: api/payments.php
-// Description: Payment records endpoint. POST validates amount
-// against v_delivery_balance then delegates to the transactional
-// stored procedure sp_record_delivery_payment (FOR UPDATE row lock
-// + SIGNAL validation); trg_payment_no_overpay remains the backstop.
+// Description: Payment records (append-only: no PUT / DELETE, to keep
+// the money trail auditable).
+//   GET ?delivery_id=&customer_id=&method=&from=&to=&search=&page=&limit=
+//   POST {delivery_id, amount, payment_date, method, reference_no?, remarks?}
+//        -> delegates to sp_record_delivery_payment (FOR UPDATE lock + SIGNAL);
+//           trg_payment_no_overpay remains the backstop.
 // =============================================================
 
 require_once __DIR__ . '/_bootstrap.php';
@@ -15,55 +17,66 @@ require_login();
 $pdo = db();
 $method = $_SERVER['REQUEST_METHOD'];
 
+const PAYMENT_METHODS = ['CASH', 'CHECK', 'BANK TRANSFER', 'OTHER'];
+
 if ($method === 'GET') {
     $where = [];
-    $params = [];
+    $args = [];
 
     $did = int_param($_GET, 'delivery_id');
     if ($did > 0) {
         $where[] = 'p.delivery_id = ?';
-        $params[] = $did;
+        $args[] = $did;
     }
     $cid = int_param($_GET, 'customer_id');
     if ($cid > 0) {
         $where[] = 'd.customer_id = ?';
-        $params[] = $cid;
+        $args[] = $cid;
     }
-    $from = str_param($_GET, 'from');
+    $pm = strtoupper(str_param($_GET, 'method'));
+    if ($pm !== '') {
+        if (!in_array($pm, PAYMENT_METHODS, true)) {
+            json_err('method must be CASH, CHECK, BANK TRANSFER or OTHER', 400);
+        }
+        $where[] = 'p.method = ?';
+        $args[] = $pm;
+    }
+    [$from, $to] = date_range_params();
     if ($from !== '') {
-        if (!valid_ymd($from)) {
-            json_err('from must be YYYY-MM-DD', 400);
-        }
         $where[] = 'p.payment_date >= ?';
-        $params[] = $from;
+        $args[] = $from;
     }
-    $to = str_param($_GET, 'to');
     if ($to !== '') {
-        if (!valid_ymd($to)) {
-            json_err('to must be YYYY-MM-DD', 400);
-        }
         $where[] = 'p.payment_date <= ?';
-        $params[] = $to;
+        $args[] = $to;
     }
+    $search = str_param($_GET, 'search');
+    if ($search !== '') {
+        $where[] = '(d.receipt_no LIKE ? OR c.name LIKE ? OR p.reference_no LIKE ? OR p.remarks LIKE ?)';
+        $like = like_pattern($search);
+        array_push($args, $like, $like, $like, $like);
+    }
+    $w = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+    $from_sql = ' FROM payment p
+                  JOIN delivery d ON d.delivery_id = p.delivery_id
+                  JOIN customer c ON c.customer_id = d.customer_id';
 
-    $sql = 'SELECT p.payment_id, p.delivery_id, d.receipt_no, d.customer_id, c.name AS customer_name,
-                   p.payment_date, p.amount, p.method, p.reference_no, p.remarks
-            FROM payment p
-            JOIN delivery d ON d.delivery_id = p.delivery_id
-            JOIN customer c ON c.customer_id = d.customer_id';
-    if ($where) {
-        $sql .= ' WHERE ' . implode(' AND ', $where);
-    }
-    $sql .= ' ORDER BY p.payment_date DESC, p.payment_id DESC';
-    $st = $pdo->prepare($sql);
-    $st->execute($params);
-    json_ok($st->fetchAll());
+    $pg = pagination_params(20, 100);
+    $total = count_of($pdo, 'SELECT COUNT(*)' . $from_sql . $w, $args);
+    $st = $pdo->prepare(
+        'SELECT p.payment_id, p.delivery_id, d.receipt_no, d.customer_id, c.name AS customer_name,
+                p.payment_date, p.amount, p.method, p.reference_no, p.remarks' . $from_sql . $w .
+        ' ORDER BY p.payment_date DESC, p.payment_id DESC LIMIT ' . $pg['limit'] . ' OFFSET ' . $pg['offset']
+    );
+    $st->execute($args);
+    $rows = array_map(fn($r) => cast_row($r, ['payment_id', 'delivery_id', 'customer_id'], ['amount']), $st->fetchAll());
+    json_paginated($rows, $total, $pg['page'], $pg['limit']);
 }
 
 if ($method === 'POST') {
     $b = body();
 
-    $delivery_id = (int)($b['delivery_id'] ?? 0);
+    $delivery_id = int_param($b, 'delivery_id');
     $amountRaw = $b['amount'] ?? null;
     $payment_date = str_param($b, 'payment_date');
     $method_pay = strtoupper(str_param($b, 'method', 'CASH'));
@@ -73,38 +86,39 @@ if ($method === 'POST') {
     if ($delivery_id <= 0) {
         json_err('delivery_id is required', 400);
     }
-    if (!is_numeric($amountRaw) || (float)$amountRaw <= 0) {
-        json_err('amount must be a number > 0', 400);
+    if ($amountRaw === null || $amountRaw === '' || !valid_money($amountRaw) || (float)$amountRaw <= 0) {
+        json_err('amount must be a number > 0 with at most 2 decimals', 400);
     }
     if (!valid_ymd($payment_date)) {
         json_err('payment_date must be YYYY-MM-DD', 400);
     }
-    if (!in_array($method_pay, ['CASH', 'CHECK', 'BANK TRANSFER', 'OTHER'], true)) {
+    if (!in_array($method_pay, PAYMENT_METHODS, true)) {
         json_err('method must be CASH, CHECK, BANK TRANSFER or OTHER', 400);
     }
-    $amount = (float)$amountRaw;
+    if (mb_strlen($reference_no) > 60 || mb_strlen($remarks) > 255) {
+        json_err('reference_no must be at most 60 and remarks at most 255 characters', 400);
+    }
+    // Exact 2-decimal string: the DECIMAL(12,2) procedure parameter never sees float noise
+    $amount = number_format((float)$amountRaw, 2, '.', '');
 
-    // Pre-flight validation (cheap checks, clean HTTP codes), then the
-    // authoritative atomic path: sp_record_delivery_payment closes the
-    // read-then-insert race that two plain queries (or concurrent POSTs)
-    // could hit — the delivery row is locked FOR UPDATE inside the SP.
     try {
         $st = $pdo->prepare('CALL sp_record_delivery_payment(?, ?, ?, ?, ?, ?)');
         $st->execute([$delivery_id, $payment_date, $amount, $method_pay, $reference_no ?: null, $remarks ?: null]);
         $res = $st->fetch(PDO::FETCH_ASSOC) ?: [];
         $st->closeCursor();
-
-        json_ok([
-            'payment_id'        => (int)($res['payment_id'] ?? 0),
-            'remaining_balance' => (float)($res['remaining_balance'] ?? 0.0),
-        ], 201);
     } catch (PDOException $e) {
         if (($e->errorInfo[0] ?? '') === '45000') {
             // SIGNAL raised inside the procedure (and rolled back)
-            json_err(db_error_text($e), 409);
+            $msg = db_error_text($e);
+            json_err($msg, $msg === 'Delivery not found' ? 404 : 409);
         }
         throw $e;
     }
+
+    json_ok([
+        'payment_id'        => (int)($res['payment_id'] ?? 0),
+        'remaining_balance' => (float)($res['remaining_balance'] ?? 0.0),
+    ], 201);
 }
 
 json_err('Method not allowed', 405);

@@ -1,5 +1,16 @@
 <?php
 declare(strict_types=1);
+// =============================================================
+// PMS Inventory Tracking & Delivery Monitoring System
+// File: api/customers.php
+// Description: Customers (SCHOOL / OFFICE subtypes) + contacts.
+//   GET ?mode=options                    compact list for dropdowns
+//   GET ?id=N                            one customer (account totals + contacts)
+//   GET ?type=&search=&page=&limit=      paginated list (contacts for that page only)
+//   POST / PUT ?id=N                     contacts de-duplicated before saving
+//   DELETE ?id=N                         409 when the customer has deliveries
+// =============================================================
+
 require_once __DIR__ . '/_bootstrap.php';
 require_login();
 
@@ -9,6 +20,16 @@ const CUSTOMER_CONTACT_TYPES = ['MOBILE', 'LANDLINE', 'EMAIL'];
 
 $pdo = db();
 $method = $_SERVER['REQUEST_METHOD'];
+
+/** Optional text field: trimmed, null when blank, 400 when too long. */
+function opt_text(array $b, string $key, int $max): ?string
+{
+    $v = str_param($b, $key);
+    if (mb_strlen($v) > $max) {
+        json_err($key . ' must be at most ' . $max . ' characters', 400);
+    }
+    return $v === '' ? null : $v;
+}
 
 /**
  * Validate subtype-specific body fields.
@@ -26,17 +47,17 @@ function customer_subtype_fields(array $b): array
         if ($level === '' || !in_array($level, CUSTOMER_SCHOOL_LEVELS, true)) {
             json_err('school_level is required for a SCHOOL customer (' . implode('/', CUSTOMER_SCHOOL_LEVELS) . ')', 400);
         }
-        return ['school_level' => $level, 'head_name' => str_param($b, 'head_name') ?: null, 'office_type' => null, 'contact_person' => null];
+        return ['school_level' => $level, 'head_name' => opt_text($b, 'head_name', 100), 'office_type' => null, 'contact_person' => null];
     }
 
     $otype = strtoupper(str_param($b, 'office_type'));
     if ($otype === '' || !in_array($otype, CUSTOMER_OFFICE_TYPES, true)) {
         json_err('office_type is required for an OFFICE customer (' . implode('/', CUSTOMER_OFFICE_TYPES) . ')', 400);
     }
-    return ['school_level' => null, 'head_name' => null, 'office_type' => $otype, 'contact_person' => str_param($b, 'contact_person') ?: null];
+    return ['school_level' => null, 'head_name' => null, 'office_type' => $otype, 'contact_person' => opt_text($b, 'contact_person', 100)];
 }
 
-/** Validate and normalize contacts array; exits on failure. */
+/** Validate, normalize and de-duplicate the contacts array; exits on failure. */
 function customer_contacts(array $b): array
 {
     $contacts = $b['contacts'] ?? [];
@@ -53,142 +74,144 @@ function customer_contacts(array $b): array
         if ($ctype === '' || !in_array($ctype, CUSTOMER_CONTACT_TYPES, true)) {
             json_err('contact_type must be one of ' . implode('/', CUSTOMER_CONTACT_TYPES), 400);
         }
-        if ($cval === '') {
-            json_err('contact_value is required', 400);
+        if ($cval === '' || mb_strlen($cval) > 120) {
+            json_err('contact_value is required (max 120 characters)', 400);
         }
-        $out[] = ['contact_type' => $ctype, 'contact_value' => $cval];
+        // Same type + value (case-insensitive, like the database key) is kept once
+        $key = $ctype . '|' . mb_strtolower($cval);
+        $out[$key] = ['contact_type' => $ctype, 'contact_value' => $cval];
     }
-    return $out;
+    return array_values($out);
 }
 
-/** Fetch one customer merged supertype + subtype + contacts, or null. */
-function customer_row(PDO $pdo, int $id): ?array
+/** Common name/address/type validation for POST and PUT. */
+function customer_base(array $b): array
 {
-    $stmt = $pdo->prepare(
-        'SELECT c.customer_id, c.name, c.address, c.customer_type,
-                s.school_level, s.head_name, o.office_type, o.contact_person
-           FROM customer c
-           LEFT JOIN school s ON s.customer_id = c.customer_id
-           LEFT JOIN office o ON o.customer_id = c.customer_id
-          WHERE c.customer_id = ?'
-    );
-    $stmt->execute([$id]);
-    $row = $stmt->fetch();
-    if (!$row) {
-        return null;
+    $name = str_param($b, 'name');
+    $address = str_param($b, 'address');
+    if ($name === '' || $address === '') {
+        json_err('name and address are required', 400);
     }
+    if (mb_strlen($name) > 150 || mb_strlen($address) > 255) {
+        json_err('name must be at most 150 and address at most 255 characters', 400);
+    }
+    $type = strtoupper(str_param($b, 'customer_type'));
+    if ($type !== 'SCHOOL' && $type !== 'OFFICE') {
+        json_err('customer_type must be SCHOOL or OFFICE', 400);
+    }
+    return [$name, $address, $type];
+}
 
-    $stmt = $pdo->prepare(
-        'SELECT contact_type, contact_value FROM customer_contact WHERE customer_id = ? ORDER BY contact_type, contact_value'
+function customer_out(array $r): array
+{
+    return cast_row($r, ['customer_id', 'delivery_count'], ['total_billed', 'total_paid', 'outstanding']);
+}
+
+/** Contacts for a set of customers, grouped by customer_id. */
+function contacts_for(PDO $pdo, array $ids): array
+{
+    if ($ids === []) {
+        return [];
+    }
+    $st = $pdo->prepare(
+        'SELECT customer_id, contact_type, contact_value FROM customer_contact
+          WHERE customer_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')
+          ORDER BY contact_type, contact_value'
     );
-    $stmt->execute([$id]);
-    $row['contacts'] = array_map(fn($c) => [
-        'contact_type'  => $c['contact_type'],
-        'contact_value' => $c['contact_value'],
-    ], $stmt->fetchAll());
+    $st->execute(array_values($ids));
+    $map = [];
+    foreach ($st->fetchAll() as $c) {
+        $map[(int)$c['customer_id']][] = ['contact_type' => $c['contact_type'], 'contact_value' => $c['contact_value']];
+    }
+    return $map;
+}
 
-    return $row;
+function save_subtype_and_contacts(PDO $pdo, int $cid, string $type, array $sub, array $contacts): void
+{
+    if ($type === 'SCHOOL') {
+        $pdo->prepare('INSERT INTO school (customer_id, school_level, head_name) VALUES (?, ?, ?)')
+            ->execute([$cid, $sub['school_level'], $sub['head_name']]);
+    } else {
+        $pdo->prepare('INSERT INTO office (customer_id, office_type, contact_person) VALUES (?, ?, ?)')
+            ->execute([$cid, $sub['office_type'], $sub['contact_person']]);
+    }
+    $st = $pdo->prepare('INSERT INTO customer_contact (customer_id, contact_type, contact_value) VALUES (?, ?, ?)');
+    foreach ($contacts as $c) {
+        $st->execute([$cid, $c['contact_type'], $c['contact_value']]);
+    }
 }
 
 /* ---------- GET ---------- */
 if ($method === 'GET') {
-    $id = int_param($_GET, 'id');
+    if (str_param($_GET, 'mode') === 'options') {
+        $rows = $pdo->query('SELECT customer_id, name, customer_type FROM customer ORDER BY name ASC')->fetchAll();
+        json_ok(array_map(fn($r) => cast_row($r, ['customer_id']), $rows));
+    }
 
+    $id = int_param($_GET, 'id');
     if ($id > 0) {
-        $row = customer_row($pdo, $id);
+        $st = $pdo->prepare('SELECT * FROM v_customer_account WHERE customer_id = ?');
+        $st->execute([$id]);
+        $row = $st->fetch();
         if (!$row) {
             json_err('Customer not found', 404);
         }
-        $stmt = $pdo->prepare('SELECT outstanding FROM v_customer_account WHERE customer_id = ?');
-        $stmt->execute([$id]);
-        $row['outstanding'] = (float)$stmt->fetchColumn();
+        $row = customer_out($row);
+        $row['contacts'] = contacts_for($pdo, [$id])[$id] ?? [];
         json_ok($row);
     }
 
-    $sql = 'SELECT * FROM v_customer_account c WHERE 1=1';
+    $where = [];
     $args = [];
-
     $type = strtoupper(str_param($_GET, 'type'));
     if ($type !== '') {
         if ($type !== 'SCHOOL' && $type !== 'OFFICE') {
             json_err('Invalid type', 400);
         }
-        $sql .= ' AND c.customer_type = ?';
+        $where[] = 'c.customer_type = ?';
         $args[] = $type;
     }
-
     $search = str_param($_GET, 'search');
     if ($search !== '') {
-        $sql .= ' AND (c.name LIKE ? OR c.address LIKE ?)';
-        $like = '%' . $search . '%';
-        $args[] = $like;
-        $args[] = $like;
+        $where[] = '(c.name LIKE ? OR c.address LIKE ? OR c.head_name LIKE ? OR c.contact_person LIKE ?
+                     OR EXISTS (SELECT 1 FROM customer_contact cc
+                                 WHERE cc.customer_id = c.customer_id AND cc.contact_value LIKE ?))';
+        $like = like_pattern($search);
+        array_push($args, $like, $like, $like, $like, $like);
     }
+    $w = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 
-    $sql .= ' ORDER BY c.name ASC';
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($args);
-    $rows = $stmt->fetchAll();
+    $pg = pagination_params(20, 100);
+    $total = count_of($pdo, 'SELECT COUNT(*) FROM v_customer_account c' . $w, $args);
+    $st = $pdo->prepare(
+        'SELECT * FROM v_customer_account c' . $w .
+        ' ORDER BY c.name ASC, c.customer_id ASC LIMIT ' . $pg['limit'] . ' OFFSET ' . $pg['offset']
+    );
+    $st->execute($args);
+    $rows = array_map('customer_out', $st->fetchAll());
 
-    $allContacts = [];
-    foreach ($pdo->query('SELECT customer_id, contact_type, contact_value FROM customer_contact ORDER BY contact_type, contact_value')->fetchAll() as $c) {
-        $allContacts[(int)$c['customer_id']][] = [
-            'contact_type'  => $c['contact_type'],
-            'contact_value' => $c['contact_value'],
-        ];
+    // Contacts only for the customers on this page
+    $contacts = contacts_for($pdo, array_column($rows, 'customer_id'));
+    foreach ($rows as &$r) {
+        $r['contacts'] = $contacts[$r['customer_id']] ?? [];
     }
-
-    $out = [];
-    foreach ($rows as $r) {
-        $cid = (int)$r['customer_id'];
-        $r['customer_id'] = $cid;
-        $r['contacts'] = $allContacts[$cid] ?? [];
-        if ($r['customer_type'] !== 'SCHOOL') {
-            unset($r['school_level'], $r['head_name']);
-        }
-        if ($r['customer_type'] !== 'OFFICE') {
-            unset($r['office_type'], $r['contact_person']);
-        }
-        $out[] = $r;
-    }
-    json_ok($out);
+    unset($r);
+    json_paginated($rows, $total, $pg['page'], $pg['limit']);
 }
 
 /* ---------- POST ---------- */
 if ($method === 'POST') {
     $b = body();
-    $name = str_param($b, 'name');
-    $address = str_param($b, 'address');
-    $type = strtoupper(str_param($b, 'customer_type'));
-    if ($name === '' || $address === '') {
-        json_err('name and address are required', 400);
-    }
-    if ($type !== 'SCHOOL' && $type !== 'OFFICE') {
-        json_err('customer_type must be SCHOOL or OFFICE', 400);
-    }
+    [$name, $address, $type] = customer_base($b);
     $sub = customer_subtype_fields($b);
     $contacts = customer_contacts($b);
 
     try {
         $pdo->beginTransaction();
-
-        $stmt = $pdo->prepare('INSERT INTO customer (name, address, customer_type) VALUES (?, ?, ?)');
-        $stmt->execute([$name, $address, $type]);
+        $pdo->prepare('INSERT INTO customer (name, address, customer_type) VALUES (?, ?, ?)')
+            ->execute([$name, $address, $type]);
         $cid = (int)$pdo->lastInsertId();
-
-        if ($type === 'SCHOOL') {
-            $stmt = $pdo->prepare('INSERT INTO school (customer_id, school_level, head_name) VALUES (?, ?, ?)');
-            $stmt->execute([$cid, $sub['school_level'], $sub['head_name']]);
-        } else {
-            $stmt = $pdo->prepare('INSERT INTO office (customer_id, office_type, contact_person) VALUES (?, ?, ?)');
-            $stmt->execute([$cid, $sub['office_type'], $sub['contact_person']]);
-        }
-
-        $stmt = $pdo->prepare('INSERT INTO customer_contact (customer_id, contact_type, contact_value) VALUES (?, ?, ?)');
-        foreach ($contacts as $c) {
-            $stmt->execute([$cid, $c['contact_type'], $c['contact_value']]);
-        }
-
+        save_subtype_and_contacts($pdo, $cid, $type, $sub, $contacts);
         $pdo->commit();
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
@@ -200,7 +223,7 @@ if ($method === 'POST') {
         throw $e;
     }
 
-    json_ok(['customer_id' => $cid], 201);
+    json_ok(['customer_id' => $cid, 'contacts_saved' => count($contacts)], 201);
 }
 
 /* ---------- PUT ---------- */
@@ -209,50 +232,33 @@ if ($method === 'PUT') {
     if ($id <= 0) {
         json_err('id is required', 400);
     }
-    $stmt = $pdo->prepare('SELECT COUNT(*) FROM customer WHERE customer_id = ?');
-    $stmt->execute([$id]);
-    if ((int)$stmt->fetchColumn() === 0) {
+    $st = $pdo->prepare('SELECT customer_type FROM customer WHERE customer_id = ?');
+    $st->execute([$id]);
+    $oldType = $st->fetchColumn();
+    if ($oldType === false) {
         json_err('Customer not found', 404);
     }
 
     $b = body();
-    $name = str_param($b, 'name');
-    $address = str_param($b, 'address');
-    $type = strtoupper(str_param($b, 'customer_type'));
-    if ($name === '' || $address === '') {
-        json_err('name and address are required', 400);
-    }
-    if ($type !== 'SCHOOL' && $type !== 'OFFICE') {
-        json_err('customer_type must be SCHOOL or OFFICE', 400);
-    }
+    [$name, $address, $type] = customer_base($b);
     $sub = customer_subtype_fields($b);
     $contacts = customer_contacts($b);
 
+    // Bidding orders are office-only: an office with bidding history cannot become a school
+    if ($oldType === 'OFFICE' && $type === 'SCHOOL'
+        && count_of($pdo, "SELECT COUNT(*) FROM delivery WHERE customer_id = ? AND order_type = 'BIDDING'", [$id]) > 0) {
+        json_err('This office has bidding deliveries and cannot be changed to a school', 409);
+    }
+
     try {
         $pdo->beginTransaction();
-
-        $stmt = $pdo->prepare('UPDATE customer SET name = ?, address = ?, customer_type = ? WHERE customer_id = ?');
-        $stmt->execute([$name, $address, $type, $id]);
-        $cid = $id;
-
-        // Replace subtype: clear both, insert the matching one.
-        $pdo->prepare('DELETE FROM school WHERE customer_id = ?')->execute([$cid]);
-        $pdo->prepare('DELETE FROM office WHERE customer_id = ?')->execute([$cid]);
-        if ($type === 'SCHOOL') {
-            $stmt = $pdo->prepare('INSERT INTO school (customer_id, school_level, head_name) VALUES (?, ?, ?)');
-            $stmt->execute([$cid, $sub['school_level'], $sub['head_name']]);
-        } else {
-            $stmt = $pdo->prepare('INSERT INTO office (customer_id, office_type, contact_person) VALUES (?, ?, ?)');
-            $stmt->execute([$cid, $sub['office_type'], $sub['contact_person']]);
-        }
-
-        // Replace contacts.
-        $pdo->prepare('DELETE FROM customer_contact WHERE customer_id = ?')->execute([$cid]);
-        $stmt = $pdo->prepare('INSERT INTO customer_contact (customer_id, contact_type, contact_value) VALUES (?, ?, ?)');
-        foreach ($contacts as $c) {
-            $stmt->execute([$cid, $c['contact_type'], $c['contact_value']]);
-        }
-
+        $pdo->prepare('UPDATE customer SET name = ?, address = ?, customer_type = ? WHERE customer_id = ?')
+            ->execute([$name, $address, $type, $id]);
+        // Replace subtype and contacts
+        $pdo->prepare('DELETE FROM school WHERE customer_id = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM office WHERE customer_id = ?')->execute([$id]);
+        $pdo->prepare('DELETE FROM customer_contact WHERE customer_id = ?')->execute([$id]);
+        save_subtype_and_contacts($pdo, $id, $type, $sub, $contacts);
         $pdo->commit();
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) {
@@ -273,14 +279,14 @@ if ($method === 'DELETE') {
     if ($id <= 0) {
         json_err('id is required', 400);
     }
-    $stmt = $pdo->prepare('SELECT COUNT(*) FROM customer WHERE customer_id = ?');
-    $stmt->execute([$id]);
-    if ((int)$stmt->fetchColumn() === 0) {
+    if (count_of($pdo, 'SELECT COUNT(*) FROM customer WHERE customer_id = ?', [$id]) === 0) {
         json_err('Customer not found', 404);
     }
+    if (count_of($pdo, 'SELECT COUNT(*) FROM delivery WHERE customer_id = ?', [$id]) > 0) {
+        json_err('Customer has deliveries', 409);
+    }
     try {
-        $stmt = $pdo->prepare('DELETE FROM customer WHERE customer_id = ?');
-        $stmt->execute([$id]);
+        $pdo->prepare('DELETE FROM customer WHERE customer_id = ?')->execute([$id]);
     } catch (PDOException $e) {
         if ($e->getCode() === '23000') {
             json_err('Customer has deliveries', 409);
