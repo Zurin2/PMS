@@ -11,14 +11,14 @@
   content.innerHTML = `
     <div class="kpi-grid">
       <div class="kpi positive"><div class="kpi-label">Inventory Valuation</div><div class="kpi-value" id="k-val">—</div><div class="kpi-note">Stock on hand × unit price</div></div>
-      <div class="kpi"><div class="kpi-label">Total Items</div><div class="kpi-value" id="k-items">—</div><div class="kpi-note">In master list</div></div>
+      <div class="kpi"><div class="kpi-label">Active Items</div><div class="kpi-value" id="k-items">—</div><div class="kpi-note" id="k-items-note">In master list</div></div>
       <div class="kpi"><div class="kpi-label">Stock On Hand</div><div class="kpi-value" id="k-soh">—</div><div class="kpi-note">Units, active items</div></div>
       <div class="kpi"><div class="kpi-label">Low Stock</div><div class="kpi-value" id="k-low">—</div><div class="kpi-note">At or below low-stock level</div></div>
       <div class="kpi positive"><div class="kpi-label">Revenue YTD</div><div class="kpi-value" id="k-rev">—</div><div class="kpi-note">Delivered orders, this year</div></div>
       <div class="kpi positive"><div class="kpi-label">Revenue This Month</div><div class="kpi-value" id="k-mrev">—</div><div class="kpi-note">Delivered orders</div></div>
       <div class="kpi positive"><div class="kpi-label">Collected YTD</div><div class="kpi-value" id="k-col">—</div><div class="kpi-note">Payments this year</div></div>
       <div class="kpi"><div class="kpi-label">Outstanding</div><div class="kpi-value" id="k-out">—</div><div class="kpi-note">Unpaid delivered balances</div></div>
-      <div class="kpi"><div class="kpi-label">Deliveries YTD</div><div class="kpi-value" id="k-dlv">—</div><div class="kpi-note">Recorded this year</div></div>
+      <div class="kpi"><div class="kpi-label">Deliveries YTD</div><div class="kpi-value" id="k-dlv">—</div><div class="kpi-note" id="k-dlv-note">Delivered this year</div></div>
     </div>
 
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;align-items:start;margin-bottom:14px">
@@ -81,6 +81,7 @@
     const d = await wb.get('dashboard.php');
     set('k-val', UI.money(d.inventory_valuation));
     set('k-items', UI.qty(d.active_items));
+    set('k-items-note', `${UI.qty(d.item_count)} total in master list`);
     set('k-soh', UI.qty(d.stock_on_hand_units));
     set('k-low', UI.qty(d.low_stock_items));
     set('k-rev', UI.money(d.revenue_total_ytd));
@@ -88,6 +89,7 @@
     set('k-col', UI.money(d.collected_ytd));
     set('k-out', UI.money(d.outstanding));
     set('k-dlv', UI.qty(d.deliveries_this_year));
+    set('k-dlv-note', `Delivered this year · ${UI.qty(d.cancelled_this_year)} cancelled`);
 
     // Revenue trend bars (pure CSS; heights proportional to the best month)
     const trend = Array.isArray(d.revenue_trend) ? d.revenue_trend : [];
@@ -126,7 +128,7 @@
         <td>${UI.esc(r.item_code)}</td>
         <td>${UI.esc(r.name)}</td>
         <td>${UI.esc(r.category)}</td>
-        <td class="num">${soh <= 0 ? `<span class="tag-low">${UI.qty(soh)}</span>` : UI.qty(soh)}</td>
+        <td class="num">${soh <= Number(r.low_stock_level) ? `<span class="tag-low">${UI.qty(soh)}</span>` : UI.qty(soh)}</td>
         <td class="num">${UI.qty(r.low_stock_level)}</td>
       </tr>`;
     });
