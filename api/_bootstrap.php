@@ -106,19 +106,25 @@ function pagination_params(int $defaultLimit = 20, int $maxLimit = 100): array
 /** Standard paginated envelope: {data: [...], pagination: {...}} (+ optional extra keys). */
 function json_paginated(array $rows, int $total, int $page, int $limit, array $extra = []): void
 {
-    $limit = max(1, $limit);
-    $totalPages = max(1, (int)ceil($total / $limit));
     json_ok([
         'data'       => array_values($rows),
-        'pagination' => [
-            'page'        => $page,
-            'limit'       => $limit,
-            'total'       => $total,
-            'total_pages' => $totalPages,
-            'has_prev'    => $page > 1,
-            'has_next'    => $page < $totalPages,
-        ],
+        'pagination' => pagination_meta($total, $page, $limit),
     ] + $extra);
+}
+
+/** The pagination block on its own (for responses whose rows live under another key). */
+function pagination_meta(int $total, int $page, int $limit): array
+{
+    $limit = max(1, $limit);
+    $totalPages = max(1, (int)ceil($total / $limit));
+    return [
+        'page'        => $page,
+        'limit'       => $limit,
+        'total'       => $total,
+        'total_pages' => $totalPages,
+        'has_prev'    => $page > 1,
+        'has_next'    => $page < $totalPages,
+    ];
 }
 
 /** Money: a number >= 0 with at most 2 decimal places (12, 12.5, 12.50). */
