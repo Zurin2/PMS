@@ -99,22 +99,13 @@ if ($method === 'GET') {
         if (!$row) {
             json_err('Customer not found', 404);
         }
-        $stmt = $pdo->prepare(
-            'SELECT COALESCE(SUM(balance), 0) AS outstanding
-               FROM v_delivery_balance
-              WHERE customer_id = ? AND status = \'DELIVERED\''
-        );
+        $stmt = $pdo->prepare('SELECT outstanding FROM v_customer_account WHERE customer_id = ?');
         $stmt->execute([$id]);
         $row['outstanding'] = (float)$stmt->fetchColumn();
         json_ok($row);
     }
 
-    $sql = 'SELECT c.customer_id, c.name, c.address, c.customer_type,
-                   s.school_level, s.head_name, o.office_type, o.contact_person
-              FROM customer c
-              LEFT JOIN school s ON s.customer_id = c.customer_id
-              LEFT JOIN office o ON o.customer_id = c.customer_id
-             WHERE 1=1';
+    $sql = 'SELECT * FROM v_customer_account c WHERE 1=1';
     $args = [];
 
     $type = strtoupper(str_param($_GET, 'type'));

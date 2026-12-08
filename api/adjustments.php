@@ -13,11 +13,6 @@ require_login();
 $pdo = db();
 $method = $_SERVER['REQUEST_METHOD'];
 
-function valid_adate(string $d): bool
-{
-    return (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $d);
-}
-
 if ($method === 'GET') {
     $where = [];
     $params = [];
@@ -29,7 +24,7 @@ if ($method === 'GET') {
     }
     $from = str_param($_GET, 'from');
     if ($from !== '') {
-        if (!valid_adate($from)) {
+        if (!valid_ymd($from)) {
             json_err('from must be YYYY-MM-DD', 400);
         }
         $where[] = 'sa.adjust_date >= ?';
@@ -37,7 +32,7 @@ if ($method === 'GET') {
     }
     $to = str_param($_GET, 'to');
     if ($to !== '') {
-        if (!valid_adate($to)) {
+        if (!valid_ymd($to)) {
             json_err('to must be YYYY-MM-DD', 400);
         }
         $where[] = 'sa.adjust_date <= ?';
@@ -72,18 +67,33 @@ if ($method === 'POST') {
     if (!is_numeric($countedRaw) || preg_match('/^\d+$/', (string)$countedRaw) !== 1) {
         json_err('counted_quantity must be a non-negative integer', 400);
     }
-    if (!valid_adate($adjust_date)) {
+    if (!valid_ymd($adjust_date)) {
         json_err('adjust_date must be YYYY-MM-DD', 400);
     }
     $counted_quantity = (int)$countedRaw;
 
-    $stItem = $pdo->prepare('SELECT stock_on_hand FROM v_item_stock WHERE item_id = ?');
+    $stItem = $pdo->prepare('SELECT 1 FROM item WHERE item_id = ?');
     $stItem->execute([$item_id]);
-    $soh = $stItem->fetchColumn();
-    if ($soh === false) {
+    if ($stItem->fetchColumn() === false) {
         json_err('Item not found', 404);
     }
-    $system_qty = (int)$soh;
+
+    // System quantity as of the count date (not today), so backdated counts are correct
+    $stBal = $pdo->prepare(
+        'SELECT COALESCE(SUM(qty), 0) FROM v_stock_movement WHERE item_id = ? AND move_date <= ?'
+    );
+    $stBal->execute([$item_id, $adjust_date]);
+    $system_qty = (int)$stBal->fetchColumn();
+
+    // A shortage lowers every balance from that date on; refuse if one would go negative
+    $variance = $counted_quantity - $system_qty;
+    if ($variance < 0) {
+        $stMin = $pdo->prepare('SELECT fn_min_balance_from(?, ?)');
+        $stMin->execute([$item_id, $adjust_date]);
+        if ((int)$stMin->fetchColumn() + $variance < 0) {
+            json_err('This count would make later stock balances negative; check the count date', 409);
+        }
+    }
 
     $ins = $pdo->prepare(
         'INSERT INTO stock_adjustment (item_id, adjust_date, system_qty, counted_qty, reason)

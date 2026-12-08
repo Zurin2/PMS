@@ -23,11 +23,17 @@ if ($method === 'GET') {
 
     $from = str_param($_GET, 'from');
     if ($from !== '') {
+        if (!valid_ymd($from)) {
+            json_err('from must be YYYY-MM-DD', 400);
+        }
         $sql .= ' AND si.date_received >= ?';
         $args[] = $from;
     }
     $to = str_param($_GET, 'to');
     if ($to !== '') {
+        if (!valid_ymd($to)) {
+            json_err('to must be YYYY-MM-DD', 400);
+        }
         $sql .= ' AND si.date_received <= ?';
         $args[] = $to;
     }
@@ -60,14 +66,18 @@ if ($method === 'POST') {
     if ($quantity <= 0) {
         json_err('quantity must be greater than 0', 400);
     }
-    if ($date_received === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date_received)) {
+    if (!valid_ymd($date_received)) {
         json_err('date_received must be a YYYY-MM-DD date', 400);
     }
 
-    $stmt = $pdo->prepare('SELECT COUNT(*) FROM item WHERE item_id = ?');
+    $stmt = $pdo->prepare('SELECT status FROM item WHERE item_id = ?');
     $stmt->execute([$item_id]);
-    if ((int)$stmt->fetchColumn() === 0) {
+    $itemStatus = $stmt->fetchColumn();
+    if ($itemStatus === false) {
         json_err('Item not found', 400);
+    }
+    if ($itemStatus !== 'ACTIVE') {
+        json_err('Item is archived; restore it before receiving stock', 409);
     }
 
     $stmt = $pdo->prepare(

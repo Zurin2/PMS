@@ -15,11 +15,6 @@ require_login();
 $pdo = db();
 $method = $_SERVER['REQUEST_METHOD'];
 
-function valid_pdate(string $d): bool
-{
-    return (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $d);
-}
-
 if ($method === 'GET') {
     $where = [];
     $params = [];
@@ -36,7 +31,7 @@ if ($method === 'GET') {
     }
     $from = str_param($_GET, 'from');
     if ($from !== '') {
-        if (!valid_pdate($from)) {
+        if (!valid_ymd($from)) {
             json_err('from must be YYYY-MM-DD', 400);
         }
         $where[] = 'p.payment_date >= ?';
@@ -44,7 +39,7 @@ if ($method === 'GET') {
     }
     $to = str_param($_GET, 'to');
     if ($to !== '') {
-        if (!valid_pdate($to)) {
+        if (!valid_ymd($to)) {
             json_err('to must be YYYY-MM-DD', 400);
         }
         $where[] = 'p.payment_date <= ?';
@@ -81,7 +76,7 @@ if ($method === 'POST') {
     if (!is_numeric($amountRaw) || (float)$amountRaw <= 0) {
         json_err('amount must be a number > 0', 400);
     }
-    if (!valid_pdate($payment_date)) {
+    if (!valid_ymd($payment_date)) {
         json_err('payment_date must be YYYY-MM-DD', 400);
     }
     if (!in_array($method_pay, ['CASH', 'CHECK', 'BANK TRANSFER', 'OTHER'], true)) {
@@ -106,7 +101,7 @@ if ($method === 'POST') {
     } catch (PDOException $e) {
         if (($e->errorInfo[0] ?? '') === '45000') {
             // SIGNAL raised inside the procedure (and rolled back)
-            json_err($e->getMessage(), 409);
+            json_err(db_error_text($e), 409);
         }
         throw $e;
     }

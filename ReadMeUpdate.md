@@ -1,7 +1,7 @@
 # ReadMeUpdate.md — Latest System Changes
 **Project:** ADS PMS Trading — Inventory & Delivery Monitoring System
 **Location:** `C:\xampp\htdocs\PMS`
-**Updated:** November 4, 2026
+**Updated:** November 7, 2026
 **Status:** Fully rebuilt and verified (24/24 live smoke tests passing)
 
 Read this after `README.md` — it covers everything that changed in the latest build,
@@ -38,7 +38,7 @@ system per the approved spec
 Key behaviors now enforced by the server:
 - **Atomic delivery transactions** — header + DIRECT/BIDDING subtype + line items inserted
   in one transaction; insufficient stock aborts with HTTP 409 (trigger SIGNAL).
-- **Receipt numbering** — auto `DR-{Y-m}-{seq}` with uniqueness retry.
+- **Receipt numbering** — auto `DR-{Y}-{seq}` (next after the highest number that year) with uniqueness retry.
 - **Payment overpay guard** — server-side balance check + database trigger backstop.
 - **Price history** — item price changes are logged automatically by triggers.
 - **Archive-on-delete** — items with movement history are archived, not deleted.
@@ -60,7 +60,7 @@ Key behaviors now enforced by the server:
 | 1 | **Login crash** — “res.text is not a function” | `js/api.js::_run()` wasn't invoking `fetch()`; fixed — the response object is now fetched first, then parsed. **Verify: login works.** |
 | 2 | **Show-password toggle not responding** | Caused by the browser serving a **cached older `auth.js`**. `login.html` script tags now carry `?v=2` cache-busters. If behavior ever seems stale: `Ctrl+F5`. |
 | 3 | **MariaDB collation crash** — “Illegal mix of collations” on stock card/reports | PDO's `charset=utf8mb4` defaults to `utf8mb4_general_ci`, but the schema/views use `utf8mb4_unicode_ci`. `config/db.php` now pins `SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci` on connect. **Verify: Stock Card and Reports load.** |
-| 4 | **Owner credentials** | Reset to **username `owner`** (password set privately by the owner via reset command — see `README.md` §3 to change it again). Original hash preserved until the owner asked for the reset. |
+| 4 | **Owner credentials** | Reset to **username `owner`** (password set privately by the owner via reset command — see `README.md` Setup Step 5 to change it again). Original hash preserved until the owner asked for the reset. |
 
 ---
 
@@ -107,3 +107,23 @@ Key behaviors now enforced by the server:
 | `smoke.ps1` | **Primary verification suite** (24 checks, see §4.3) |
 | `_pw.php` | Helper used by smoke.ps1 for the temporary password swap |
 | `api_tests.sh` / `verify.php` | Legacy scaffold scripts, kept for reference |
+
+---
+
+## 7. SQL review — November 7, 2026
+
+All 7 SQL files were confirmed loaded in the live DB (16 tables, 3 views, 10 triggers,
+1 procedure, sample data present). Fixes from the review:
+
+| File | Change |
+| :--- | :--- |
+| `02_views.sql` | `CREATE VIEW` → `CREATE OR REPLACE VIEW`, so re-running no longer fails with "already exists". |
+| `06_procedures.sql` | Row lock now taken on the base `delivery` row (`FOR UPDATE` on the aggregate view did not reliably lock it). Added an `EXIT HANDLER` that rolls back and re-raises any SQL error, so a failed insert never leaves a transaction open. |
+| `README.md` | Load-order table (01–06 required, 07 optional), re-run safety per file, default login, corrected sample breakdown (3 paid / 3 partial / 2 unpaid / 1 cancelled), new troubleshooting rows. |
+
+Re-verified: overpay and missing-delivery probes rejected with no row inserted; smoke suite **24 passed / 0 failed**.
+
+Still open (not changed, decide as a group):
+- `01_schema.sql` is not re-runnable (plain `CREATE TABLE`); README tells users to drop the DB first.
+- `04_seed.sql` resets the owner password on every re-run (`ON DUPLICATE KEY UPDATE`), and its comment shows the default password in Git.
+- `05_reports.sql` includes ARCHIVED items and has hard-coded November 2026 dates.

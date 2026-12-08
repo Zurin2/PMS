@@ -61,7 +61,9 @@ PMS/
 ├── count.html                # Physical count / variance adjustments
 ├── reports.html              # Matrix & revenue analytics
 ├── index.html                # Entry redirect -> dashboard
-├── CHANGES.md                # Change log (latest: 2026-11-06 views/triggers/procedures pass)
+├── API_SPEC.md               # Endpoint contract (status codes, JSON shapes)
+├── CHANGES.md                # Change log (latest: 2026-11-07 meeting revisions)
+├── ReadMeUpdate.md           # Summary of the latest rebuild + hotfixes
 ├── STUDY_GUIDE.md            # Presentation prep: flows, trigger/procedure walkthrough, Q&A
 └── README.md
 ```
@@ -121,25 +123,39 @@ Open the **XAMPP Control Panel** and press **Start** on both:
 Both should turn green. If MySQL refuses to start, see Troubleshooting below.
 
 ### 4. Import the database (once, on a fresh laptop)
-The app expects a database named `pms_inventory`. Load the 6 SQL files **in numbered order**.
+The app expects a database named `pms_inventory`. Load the SQL files **in numbered order**:
+`01`–`06` are **required**, `07` is **optional** demo data.
+
+| # | File | What it creates | Safe to re-run? |
+| :--- | :--- | :--- | :--- |
+| 1 | `01_schema.sql` | Database + 15 tables | **No** — drop the DB first |
+| 2 | `02_views.sql` | 3 views (`CREATE OR REPLACE`) | Yes |
+| 3 | `03_triggers.sql` | `item_stock_audit` table, `fn_min_balance_from` + 10 triggers | Yes |
+| 4 | `04_seed.sql` | 3 categories + owner account | Yes (keeps an existing owner password) |
+| 5 | `05_reports.sql` | Nothing — runs a sample movement report (read-only) | Yes |
+| 6 | `06_procedures.sql` | `sp_record_delivery_payment` | Yes |
+| 7 | `07_sample_data.sql` | Optional demo data | Yes (guarded) |
 
 **Option A — phpMyAdmin (easiest):** open `http://localhost/phpmyadmin` → *New* → create
 database name `pms_inventory`, collation `utf8mb4_unicode_ci` → select it → *Import* tab →
 upload each file in order: `01_schema.sql`, `02_views.sql`, `03_triggers.sql`, `04_seed.sql`,
-`05_reports.sql`, `06_procedures.sql`.
+`05_reports.sql`, `06_procedures.sql` (then optionally `07_sample_data.sql`).
 
 **Option B — command line (paste all in one go):**
 ```
 "C:\xampp\mysql\bin\mysql.exe" -u root -e "source C:/xampp/htdocs/PMS/sql/01_schema.sql; source C:/xampp/htdocs/PMS/sql/02_views.sql; source C:/xampp/htdocs/PMS/sql/03_triggers.sql; source C:/xampp/htdocs/PMS/sql/04_seed.sql; source C:/xampp/htdocs/PMS/sql/05_reports.sql; source C:/xampp/htdocs/PMS/sql/06_procedures.sql;"
 ```
-The trigger script is idempotent (`DROP TRIGGER IF EXISTS` guards), so re-running it is safe.
+With demo data, append `source C:/xampp/htdocs/PMS/sql/07_sample_data.sql;` before the closing quote.
+Files 02, 03, 05, 06 and 07 can be re-run safely. `01_schema.sql` cannot (tables already exist):
+to rebuild from scratch run `DROP DATABASE pms_inventory;` first.
 
-### Quick sanity check in phpMyAdmin: 15 tables + `item_stock_audit`, 3 views, 10 triggers, 1 procedure.
+**Quick sanity check** in phpMyAdmin: 16 tables (15 + `item_stock_audit`), 3 views, 10 triggers, 1 procedure, 1 function (`fn_min_balance_from`).
+With demo data: 14 items, 7 customers, 9 deliveries, 6 payments, 3 adjustments.
 
 **Optional — sample demo data:** to see populated screens right away (instead of starting
 empty), also run `07_sample_data.sql` (same Import tab / append its `source` to the CLI
 command). It adds 14 real-product items, 7 Zamboanga-area customers (3 schools, 4 offices),
-opening stock, 9 deliveries (2 fully paid, 3 partial, 2 unpaid, 1 cancelled), collections,
+opening stock, 9 deliveries (3 fully paid, 3 partial, 2 unpaid, 1 cancelled), collections,
 and 3 physical-count adjustments — all guarded, so re-running never duplicates or clobbers
 data you entered yourself. To undo the demo data: delete the deliveries whose
 `receipt_no` is `DR-2026-0101` … `DR-2026-0109`, and stock-in / payment / adjustment rows
@@ -147,7 +163,8 @@ marked `sample data` / `sample collection` / `PERIODIC COUNT (sample data)`.
 
 ### 5. Owner password
 The system is single-user (row `owner` in `user_account`, `CHECK (user_id = 1)`). The seeded
-login comes from `04_seed.sql` — to set your own password, run (XAMPP shell or terminal):
+login from `04_seed.sql` is **username `owner` / password `admin123`**. Change it right after
+your first login (re-importing `04_seed.sql` keeps your changed password). To set your own password, run (XAMPP shell or terminal):
 ```
 php -r "require 'C:/xampp/htdocs/PMS/config/db.php'; db()->prepare('UPDATE user_account SET password_hash=? WHERE user_id=1')->execute([password_hash('YOUR_NEW_PASSWORD', PASSWORD_DEFAULT)]);"
 ```
@@ -162,7 +179,9 @@ http://localhost/PMS/login.html
 | :--- | :--- |
 | MySQL turns yellow / "Error 10061" when importing | Port 3306 already used (often by Skype or another MySQL). In XAMPP Config → `my.ini`, change port or stop the conflicting service, then Start MySQL again. |
 | `Access denied for user 'root'@'localhost'` | XAMPP's default MySQL root has an empty password — confirm the copy is XAMPP's MySQL, not an independent installation. |
-| Blank page / `CALL sp_record_delivery_payment` fails | `06_procedures.sql` was not imported — repeat Step 4 (all 6 files, in order). |
+| Blank page / `CALL sp_record_delivery_payment` fails | `06_procedures.sql` was not imported — run it (Step 4). |
+| `Table 'category' already exists` on import | `01_schema.sql` was already loaded. Skip it, or `DROP DATABASE pms_inventory;` and import 01–06 again. |
+| Screens are empty | Expected on a fresh install. Import `07_sample_data.sql` for demo data. |
 | "Illegal mix of collations" | You skipped `01_schema.sql` — the schema pins `utf8mb4_unicode_ci`; re-import from scratch (drop the DB first). |
 | Login loop / generic 500 | `config/db.php` missing or wrong path — see Step 2. |
 

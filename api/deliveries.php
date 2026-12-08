@@ -17,23 +17,10 @@ $id = int_param($_GET, 'id');
 
 /* ---------- helpers (used only by this file) ---------- */
 
-function valid_date(string $d): bool
-{
-    return (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $d);
-}
-
 /** LEFT-JOINed delivery + balance + customer + both subtypes. */
 function delivery_base_query(PDO $pdo, array $where, array $params, string $order): array
 {
-    $sql = 'SELECT v.delivery_id, v.receipt_no, v.customer_id, v.delivery_date, v.status,
-                   v.total_amount, v.total_paid, v.balance,
-                   c.name AS customer_name, c.customer_type, d.order_type,
-                   dd.po_number, dd.po_date, bd.bid_ref_no, bd.delivery_deadline
-            FROM v_delivery_balance v
-            JOIN delivery d ON d.delivery_id = v.delivery_id
-            JOIN customer c ON c.customer_id = v.customer_id
-            LEFT JOIN direct_delivery dd ON dd.delivery_id = v.delivery_id
-            LEFT JOIN bidding_delivery bd ON bd.delivery_id = v.delivery_id';
+    $sql = 'SELECT * FROM v_delivery_detail v';
     if ($where) {
         $sql .= ' WHERE ' . implode(' AND ', $where);
     }
@@ -100,7 +87,7 @@ if ($method === 'GET') {
         if (!in_array($order_type, ['DIRECT', 'BIDDING'], true)) {
             json_err('Invalid order_type', 400);
         }
-        $where[] = 'd.order_type = ?';
+        $where[] = 'v.order_type = ?';
         $params[] = $order_type;
     }
     $cid = int_param($_GET, 'customer_id');
@@ -110,7 +97,7 @@ if ($method === 'GET') {
     }
     $from = str_param($_GET, 'from');
     if ($from !== '') {
-        if (!valid_date($from)) {
+        if (!valid_ymd($from)) {
             json_err('from must be YYYY-MM-DD', 400);
         }
         $where[] = 'v.delivery_date >= ?';
@@ -118,7 +105,7 @@ if ($method === 'GET') {
     }
     $to = str_param($_GET, 'to');
     if ($to !== '') {
-        if (!valid_date($to)) {
+        if (!valid_ymd($to)) {
             json_err('to must be YYYY-MM-DD', 400);
         }
         $where[] = 'v.delivery_date <= ?';
@@ -150,7 +137,7 @@ if ($method === 'POST') {
     if ($customer_id <= 0) {
         json_err('customer_id is required', 400);
     }
-    if (!valid_date($delivery_date)) {
+    if (!valid_ymd($delivery_date)) {
         json_err('delivery_date must be YYYY-MM-DD', 400);
     }
     if (!in_array($order_type, ['DIRECT', 'BIDDING'], true)) {
@@ -166,14 +153,14 @@ if ($method === 'POST') {
         if ($po_number === '') {
             json_err('po_number is required for DIRECT orders', 400);
         }
-        if (!valid_date($po_date)) {
+        if (!valid_ymd($po_date)) {
             json_err('po_date must be YYYY-MM-DD for DIRECT orders', 400);
         }
     } else {
         if ($bid_ref_no === '') {
             json_err('bid_ref_no is required for BIDDING orders', 400);
         }
-        if (!valid_date($delivery_deadline)) {
+        if (!valid_ymd($delivery_deadline)) {
             json_err('delivery_deadline must be YYYY-MM-DD for BIDDING orders', 400);
         }
     }
@@ -214,6 +201,21 @@ if ($method === 'POST') {
         json_err('Customer not found', 404);
     }
 
+    $ids = array_column($lines, 0);
+    $stItems = $pdo->prepare(
+        'SELECT item_id, status FROM item WHERE item_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')'
+    );
+    $stItems->execute($ids);
+    $found = array_column($stItems->fetchAll(), 'status', 'item_id');
+    foreach ($ids as $iid) {
+        if (!isset($found[$iid])) {
+            json_err('Item not found: ' . $iid, 404);
+        }
+        if ($found[$iid] !== 'ACTIVE') {
+            json_err('Item ' . $iid . ' is archived and cannot be delivered', 409);
+        }
+    }
+
     $custom_receipt = str_param($b, 'receipt_no');
     $delivery_id = 0;
 
@@ -230,9 +232,13 @@ if ($method === 'POST') {
             $insDelivery->execute([$custom_receipt, $customer_id, $delivery_date, $order_type]);
             $receipt_no = $custom_receipt;
         } else {
-            // DR-{Y-m}-{seq:4}, seq = deliveries in that year + 1
+            // DR-{Y}-{seq:4}, seq = highest existing sequence that year + 1
+            // (MAX, not COUNT: deletions must never cause a number to be reused)
             $year = substr($delivery_date, 0, 4);
-            $stSeq = $pdo->prepare("SELECT COUNT(*) FROM delivery WHERE receipt_no LIKE ?");
+            $stSeq = $pdo->prepare(
+                "SELECT COALESCE(MAX(CAST(SUBSTRING_INDEX(receipt_no, '-', -1) AS UNSIGNED)), 0)
+                   FROM delivery WHERE receipt_no LIKE ?"
+            );
             $stSeq->execute(['DR-' . $year . '-%']);
             $seq = (int)$stSeq->fetchColumn() + 1;
 
@@ -300,25 +306,26 @@ if ($method === 'PUT') {
     if ($stExists->fetchColumn() === false) {
         json_err('Delivery not found', 404);
     }
-    $stPaid = $pdo->prepare('SELECT COUNT(*) FROM payment WHERE delivery_id = ?');
-    $stPaid->execute([$id]);
-    if ((int)$stPaid->fetchColumn() > 0) {
-        json_err('Delivery has payments and cannot be cancelled', 409);
-    }
     $pdo->prepare("UPDATE delivery SET status = 'CANCELLED' WHERE delivery_id = ?")->execute([$id]);
     json_ok(['delivery_id' => $id, 'status' => 'CANCELLED']);
 }
 
-/* ---------- DELETE (only while unpaid) ---------- */
+/* ---------- DELETE (only cancelled, unpaid deliveries) ---------- */
 
 if ($method === 'DELETE') {
     if (!$id) {
         json_err('id is required', 400);
     }
-    $stExists = $pdo->prepare('SELECT 1 FROM delivery WHERE delivery_id = ?');
+    $stExists = $pdo->prepare('SELECT status FROM delivery WHERE delivery_id = ?');
     $stExists->execute([$id]);
-    if ($stExists->fetchColumn() === false) {
+    $curStatus = $stExists->fetchColumn();
+    if ($curStatus === false) {
         json_err('Delivery not found', 404);
+    }
+    // Deleting a DELIVERED row would silently return stock with no audit entry.
+    // Cancel first (audited by trg_delivery_cancel_audit), then delete.
+    if ($curStatus !== 'CANCELLED') {
+        json_err('Cancel the delivery before deleting it', 409);
     }
     $stPaid = $pdo->prepare('SELECT COUNT(*) FROM payment WHERE delivery_id = ?');
     $stPaid->execute([$id]);

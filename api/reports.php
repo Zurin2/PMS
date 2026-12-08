@@ -18,11 +18,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     json_err('Method not allowed', 405);
 }
 
-function valid_rdate(string $d): bool
-{
-    return (bool)preg_match('/^\d{4}-\d{2}-\d{2}$/', $d);
-}
-
 $report = strtolower(str_param($_GET, 'report'));
 $from = str_param($_GET, 'from');
 $to = str_param($_GET, 'to');
@@ -33,7 +28,7 @@ if (!in_array($report, ['matrix', 'summary', 'revenue'], true)) {
 if ($from === '' || $to === '') {
     json_err('from and to are required (YYYY-MM-DD)', 400);
 }
-if (!valid_rdate($from) || !valid_rdate($to)) {
+if (!valid_ymd($from) || !valid_ymd($to)) {
     json_err('from and to must be YYYY-MM-DD', 400);
 }
 if ($from > $to) {
@@ -125,45 +120,24 @@ while ($ym <= $lastYm) {
     $ym = date('Y-m', (int)strtotime($ym . '-01 +1 month'));
 }
 
-$revRows = $pdo->prepare(
-    "SELECT DATE_FORMAT(delivery_date, '%Y-%m') AS ym, COALESCE(SUM(total_amount), 0) AS revenue
-     FROM v_delivery_balance
-     WHERE status = 'DELIVERED' AND delivery_date BETWEEN ? AND ?
-     GROUP BY ym"
+$st = $pdo->prepare(
+    'SELECT ym, revenue, collected, deliveries_count
+       FROM v_monthly_summary
+      WHERE ym BETWEEN ? AND ?'
 );
-$revRows->execute([$from, $to]);
-$revMap = [];
-foreach ($revRows->fetchAll() as $r) {
-    $revMap[$r['ym']] = (float)$r['revenue'];
-}
-
-$colRows = $pdo->prepare(
-    "SELECT DATE_FORMAT(payment_date, '%Y-%m') AS ym, COALESCE(SUM(amount), 0) AS collected
-     FROM payment WHERE payment_date BETWEEN ? AND ? GROUP BY ym"
-);
-$colRows->execute([$from, $to]);
-$colMap = [];
-foreach ($colRows->fetchAll() as $r) {
-    $colMap[$r['ym']] = (float)$r['collected'];
-}
-
-$cntRows = $pdo->prepare(
-    "SELECT DATE_FORMAT(delivery_date, '%Y-%m') AS ym, COUNT(*) AS n
-     FROM delivery WHERE delivery_date BETWEEN ? AND ? GROUP BY ym"
-);
-$cntRows->execute([$from, $to]);
-$cntMap = [];
-foreach ($cntRows->fetchAll() as $r) {
-    $cntMap[$r['ym']] = (int)$r['n'];
+$st->execute([substr($from, 0, 7), substr($to, 0, 7)]);
+$monthMap = [];
+foreach ($st->fetchAll() as $r) {
+    $monthMap[$r['ym']] = $r;
 }
 
 $rows = [];
 foreach ($yms as $ymKey) {
     $rows[] = [
         'ym'               => $ymKey,
-        'revenue'          => $revMap[$ymKey] ?? 0.0,
-        'collected'        => $colMap[$ymKey] ?? 0.0,
-        'deliveries_count' => $cntMap[$ymKey] ?? 0,
+        'revenue'          => (float)($monthMap[$ymKey]['revenue'] ?? 0),
+        'collected'        => (float)($monthMap[$ymKey]['collected'] ?? 0),
+        'deliveries_count' => (int)($monthMap[$ymKey]['deliveries_count'] ?? 0),
     ];
 }
 json_ok($rows);

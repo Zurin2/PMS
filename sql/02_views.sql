@@ -7,7 +7,7 @@
 USE pms_inventory;
 
 -- Unified stock movement ledger (IN, OUT, ADJ)
-CREATE VIEW v_stock_movement AS
+CREATE OR REPLACE VIEW v_stock_movement AS
 SELECT item_id, date_received AS move_date, 'IN' AS move_type, CAST(quantity AS SIGNED) AS qty 
 FROM stock_in
 UNION ALL
@@ -20,7 +20,7 @@ SELECT item_id, adjust_date, 'ADJ', CAST(counted_qty AS SIGNED) - system_qty
 FROM stock_adjustment;
 
 -- Current stock on hand per item
-CREATE VIEW v_item_stock AS
+CREATE OR REPLACE VIEW v_item_stock AS
 SELECT i.item_id, i.item_code, i.name, c.name AS category, i.unit, i.unit_price, i.low_stock_level, i.status,
        COALESCE(m.soh, 0) AS stock_on_hand
 FROM item i 
@@ -28,7 +28,7 @@ JOIN category c ON c.category_id = i.category_id
 LEFT JOIN (SELECT item_id, SUM(qty) AS soh FROM v_stock_movement GROUP BY item_id) m ON m.item_id = i.item_id;
 
 -- Delivery totals and outstanding balance per delivery
-CREATE VIEW v_delivery_balance AS
+CREATE OR REPLACE VIEW v_delivery_balance AS
 SELECT d.delivery_id, d.receipt_no, d.customer_id, d.delivery_date, d.status,
        COALESCE(t.total, 0) AS total_amount, 
        COALESCE(p.paid, 0) AS total_paid,

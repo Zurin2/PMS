@@ -71,19 +71,13 @@ for ($i = 5; $i >= 0; $i--) {
     $key = date('Y-m', $ts);
     $months[$key] = ['month' => $key, 'label' => date('M', $ts), 'total' => 0.0, 'deliveries' => 0];
 }
-$trend = $pdo->prepare(
-    "SELECT DATE_FORMAT(delivery_date, '%Y-%m') AS ym,
-            SUM(total_amount) AS total, COUNT(*) AS deliveries
-     FROM v_delivery_balance
-     WHERE status = 'DELIVERED' AND delivery_date >= ?
-     GROUP BY ym"
-);
-$trend->execute([date('Y-m-01', strtotime('-5 month'))]);
+$trend = $pdo->prepare('SELECT ym, revenue, delivered_count FROM v_monthly_summary WHERE ym >= ?');
+$trend->execute([date('Y-m', strtotime('-5 month'))]);
 foreach ($trend->fetchAll() as $r) {
     $k = $r['ym'];
     if (isset($months[$k])) {
-        $months[$k]['total'] = (float)$r['total'];
-        $months[$k]['deliveries'] = (int)$r['deliveries'];
+        $months[$k]['total'] = (float)$r['revenue'];
+        $months[$k]['deliveries'] = (int)$r['delivered_count'];
     }
 }
 

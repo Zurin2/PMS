@@ -24,13 +24,26 @@ BEGIN
     DECLARE v_status VARCHAR(20);
     DECLARE v_balance DECIMAL(12,2);
 
+    -- Any SQL error (e.g. trigger SIGNAL, bad ENUM) rolls back and re-raises,
+    -- so the transaction is never left open.
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
     START TRANSACTION;
 
-    -- Lock the delivery row so concurrent payments serialize
-    SELECT status, balance INTO v_status, v_balance
-    FROM v_delivery_balance
+    -- Lock the base delivery row so concurrent payments serialize
+    -- (FOR UPDATE on the aggregate view alone does not reliably lock it).
+    SELECT status INTO v_status
+    FROM delivery
     WHERE delivery_id = p_delivery_id
     FOR UPDATE;
+
+    SELECT balance INTO v_balance
+    FROM v_delivery_balance
+    WHERE delivery_id = p_delivery_id;
 
     IF v_status IS NULL THEN
         ROLLBACK;

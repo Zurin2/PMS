@@ -60,6 +60,7 @@ flowchart LR
 
 ## 2. Ground rules every page and endpoint follow
 
+<<<<<<< Updated upstream
 | Rule | Plain meaning |
 | :--- | :--- |
 | Every `api/*.php` starts with `require_once __DIR__ . '/_bootstrap.php';` | Load the shared toolkit first (session check, JSON sender, error translator). |
@@ -69,6 +70,18 @@ flowchart LR
 | Choices are stored UPPERCASE in the database | `ACTIVE`, `SCHOOL`, `OFFICE`, `DIRECT`, `BIDDING`, `DELIVERED`, `CANCELLED`, `CASH`… |
 | Money answers as plain numbers | e.g. `10460` or `1499.5` — the page adds the ₱ sign and commas. |
 | Invalid input never leaks database complaints | Pages check the form first (→ `400`); database rejections come back as clear `409` messages. |
+=======
+### api/deliveries.php
+- `GET` -> list from `v_delivery_balance` joined `customer` (name, customer_type) and subtype fields (po_number/po_date or bid_ref_no/delivery_deadline). Filters: `?status=`, `?order_type=`, `?customer_id=`, `?from=`, `?to=`, `?unpaid=1` (balance > 0 and status='DELIVERED'). Order delivery_date DESC, delivery_id DESC.
+- `GET ?id=N` -> header + `items` array `{item_id, item_code, name, unit, quantity, unit_price, line_total}` + `payments` array of all payment rows + computed total/paid/balance.
+- `POST` body `{customer_id, delivery_date, order_type: DIRECT|BIDDING, po_number?, po_date?, bid_ref_no?, delivery_deadline?, items: [{item_id, quantity, unit_price}] (>=1)}` -> transaction:
+  1. validate: customer exists, order_type matches subtype fields (DIRECT needs po_number+po_date; BIDDING needs bid_ref_no+delivery_deadline), items non-empty.
+  2. `receipt_no`: optional in body; if empty generate `DR-{Y}-{seq:4}` where seq = highest existing sequence this year + 1 (check uniqueness, increment seq on collision).
+  3. insert `delivery` (status 'DELIVERED'), insert subtype row, insert `delivery_item` rows (trigger `trg_di_stock_check` SIGNAL 45000 if stock insufficient -> causes rollback -> 409).
+  4. 201 `{delivery_id, receipt_no}`.
+- `PUT ?id=N` body `{status: 'CANCELLED'}` only allowed while no payments exist. A CANCELLED delivery is excluded from stock movement by the view already.
+- `DELETE ?id=N` -> only when no payments -> delete (cascade removes items/subtype). Else 409.
+>>>>>>> Stashed changes
 
 ### What the status codes mean in human words
 

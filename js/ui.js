@@ -126,7 +126,7 @@ const UI = (() => {
       </div>`;
 
     document.getElementById('logout')?.addEventListener('click', async () => {
-      try { await wb.get('auth.php?action=logout'); } catch {}
+      try { await wb.post('auth.php?action=logout'); } catch {}
       location.href = 'login.html';
     });
 

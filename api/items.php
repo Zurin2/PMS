@@ -28,6 +28,14 @@ if ($method === 'GET') {
             'effective_at' => $r['effective_at'],
             'price'        => (float)$r['price'],
         ], $stmt->fetchAll());
+        $stmt = $pdo->prepare(
+            'SELECT old_status, new_status, changed_at
+               FROM item_status_log
+              WHERE item_id = ?
+              ORDER BY changed_at DESC'
+        );
+        $stmt->execute([$id]);
+        $item['status_history'] = $stmt->fetchAll();
         $item['item_id'] = (int)$item['item_id'];
         $item['unit_price'] = (float)$item['unit_price'];
         $item['low_stock_level'] = (int)$item['low_stock_level'];
@@ -49,7 +57,8 @@ if ($method === 'GET') {
     $category = str_param($_GET, 'category');
     if ($category !== '') {
         if (ctype_digit($category)) {
-            $sql .= ' AND category_id = ?';
+            // v_item_stock exposes the category name only, so resolve the id via item
+            $sql .= ' AND item_id IN (SELECT item_id FROM item WHERE category_id = ?)';
             $args[] = (int)$category;
         } else {
             $sql .= ' AND category = ?';

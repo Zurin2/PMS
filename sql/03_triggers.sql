@@ -8,14 +8,39 @@ USE pms_inventory;
 
 DELIMITER $$
 
+-- Lowest running stock balance of an item on or after p_date.
+-- A movement dated p_date affects every balance from then on, so a
+-- backdated OUT of q is only valid if this minimum stays >= q.
+DROP FUNCTION IF EXISTS fn_min_balance_from$$
+CREATE FUNCTION fn_min_balance_from(p_item INT UNSIGNED, p_date DATE) RETURNS INT
+READS SQL DATA
+BEGIN
+    DECLARE v_min INT;
+    SELECT MIN(b) INTO v_min FROM (
+        SELECT (SELECT COALESCE(SUM(m2.qty), 0) FROM v_stock_movement m2
+                 WHERE m2.item_id = p_item AND m2.move_date <= d.dt) AS b
+        FROM (SELECT p_date AS dt
+              UNION
+              SELECT move_date FROM v_stock_movement
+               WHERE item_id = p_item AND move_date > p_date) d
+    ) t;
+    RETURN COALESCE(v_min, 0);
+END$$
+
 -- Prevent delivery if insufficient stock
 DROP TRIGGER IF EXISTS trg_di_stock_check;
 CREATE TRIGGER trg_di_stock_check BEFORE INSERT ON delivery_item FOR EACH ROW
 BEGIN
     DECLARE soh INT;
-    SELECT stock_on_hand INTO soh FROM v_item_stock WHERE item_id = NEW.item_id;
+    DECLARE v_lock INT UNSIGNED;
+    -- Lock the item row so concurrent deliveries of the same item serialize
+    -- (held until the delivery transaction commits; prevents overselling)
+    SELECT item_id INTO v_lock FROM item WHERE item_id = NEW.item_id FOR UPDATE;
+    -- Check against the delivery date and every later date, not just today
+    SELECT fn_min_balance_from(NEW.item_id, d.delivery_date) INTO soh
+      FROM delivery d WHERE d.delivery_id = NEW.delivery_id;
     IF soh < NEW.quantity THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Insufficient stock on hand';
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Insufficient stock on hand for the delivery date';
     END IF;
 END$$
 
@@ -24,7 +49,10 @@ DROP TRIGGER IF EXISTS trg_si_delete_guard;
 CREATE TRIGGER trg_si_delete_guard BEFORE DELETE ON stock_in FOR EACH ROW
 BEGIN
     DECLARE soh INT;
-    SELECT stock_on_hand INTO soh FROM v_item_stock WHERE item_id = OLD.item_id;
+    DECLARE v_lock INT UNSIGNED;
+    SELECT item_id INTO v_lock FROM item WHERE item_id = OLD.item_id FOR UPDATE;
+    -- Removing a receipt lowers every balance from its date onward
+    SET soh = fn_min_balance_from(OLD.item_id, OLD.date_received);
     IF soh - CAST(OLD.quantity AS SIGNED) < 0 THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Cannot delete: stock would go negative';
     END IF;
